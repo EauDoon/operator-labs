@@ -35,11 +35,13 @@ def _directory(value, maximum, path):
     return obj
 
 
-def _scenario_document(raw, scenario):
+def _scenario_document(raw, scenario, *, legacy_numbers=False):
     # Validate before converting any external Decimal. Keep exponent notation
     # accepted by v1's significant-digit limits, including a value like 1e18.
     def portable(item):
-        if isinstance(item, Decimal):
+        if isinstance(item, (int, Decimal)) and not isinstance(item, bool):
+            if legacy_numbers and item == int(item):
+                return int(item)
             return str(item)
         if isinstance(item, dict):
             return {key: portable(value) for key, value in item.items()}

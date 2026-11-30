@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from tracecanary import __version__, rehearsal
+from tracecanary import __version__, rehearsal, rehearsal_compare
 from tracecanary.canonical import InputError, canonical_json, load_json
 from tracecanary.batching import _load_trace, run_batch
 from tracecanary.checker import check_trace
@@ -186,6 +186,14 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--format", choices=("json", "markdown"), default="json")
     review.add_argument("--output", type=_cli_path)
 
+    compare_designs = study_commands.add_parser("compare", help="replay two designs and match candidate identities")
+    compare_designs.add_argument("before", type=_cli_path)
+    compare_designs.add_argument("after", type=_cli_path)
+    compare_designs.add_argument("--fail-on-loss", action="store_true",
+                                 help="fail on a removed candidate or lower matched field retention rate")
+    compare_designs.add_argument("--format", choices=("json", "markdown"), default="json")
+    compare_designs.add_argument("--output", type=_cli_path)
+
     repair = study_commands.add_parser("repair", help="propose and replay minimum retention additions for one candidate")
     repair.add_argument("recipe", type=_cli_path)
     repair.add_argument("--candidate", required=True, help="local candidate name in the recipe")
@@ -360,6 +368,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _rehearsal(args: Any) -> int:
     if args.study_action == "template":
         rehearsal.write_new_recipe(rehearsal.template(), args.output)
+        return EXIT_PASS
+    if args.study_action == "compare":
+        protect_inputs(args.output, [args.before, args.after])
+        packet = rehearsal_compare.compare(rehearsal.load_recipe(args.before), rehearsal.load_recipe(args.after))
+        _emit(rehearsal_compare.render(packet, args.format), args.output)
+        if args.fail_on_loss or packet["retention_gate"] == "unresolved":
+            return _status_exit(packet["retention_gate"])
         return EXIT_PASS
     recipe = rehearsal.load_recipe(args.recipe)
     if args.study_action == "generate":

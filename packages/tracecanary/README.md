@@ -125,6 +125,19 @@ Repair writes a fresh recipe after replaying it through the existing coverage ga
 
 The JSON receipt lists the per-scope changes, original and proposed recipe fingerprints, verified candidate result and overall study verdict. Exit 0 means the proposed study passed. Exit 1 means the verified proposal was written and other study requirements still fail. Exit 2 means no proposal was written. Existing output paths are refused.
 
+### Compare two recipe revisions
+
+```text
+tracecanary rehearsal compare case.json repaired.json --format markdown
+tracecanary rehearsal compare case.json repaired.json --fail-on-loss --output comparison.json
+```
+
+Comparison replays each design against the same built-in fictional model. It matches local candidate names exactly across reordering. Reports show one-based ordinals in each recipe, expected and observed verdicts, retained counts and denominators for each scope, and exact after-minus-before rate differences. A rename appears as a removal and an addition. Local names, paths and named recipe fingerprints are omitted from the comparison. Ordinals can be mapped back to a candidate by anyone with the corresponding recipe.
+
+Rates compare each synthetic population on its own denominator. Changing a threshold can change the observed verdict even when the rate is identical. Both thresholds, population sizes, passing floors and study verdicts are shown. The coverage preservation gate flags any decrease in a matched field's rate or the removal of an earlier candidate. Changing only an expectation, the passing floor or the coverage threshold can change a study verdict while the preservation gate still passes. An added candidate is evaluated and reported, and has no historical rate to preserve.
+
+By default a completed comparison exits 0. Add `--fail-on-loss` to exit 1 on a preservation regression. No shared candidate identity or an unresolved replay yields an unresolved report and exits 2 with either setting. Invalid inputs exit 2. Reports can be saved atomically to a path separate from both recipes.
+
 ## Saved local projects
 
 `tracecanary project create --directory investigation --project-id fictional-campaign --contract contract.json [--input export.json] [--baseline before.json] [--candidate after.json] [--batch-dir exports --batch-recursive --batch-include-paths --batch-minimum-ratio 0.95] [--minimum-ratio 0.95] [--population-scope span --population-minimum 1]` saves a self-contained, portable project: the validated `tracecanary.project/v1` manifest plus explicitly copied synthetic inputs. Relative paths resolve against the project directory, and each input (including the batch directory) records a SHA-256 fingerprint, so `project validate` and `project open` explain missing or modified inputs instead of accepting them silently. Saved settings are separate from result evidence; the desktop **Open Project...** applies them to the selectors only, and reports still require an explicit save. It fills each threshold entry with the saved value and leaves it blank when the project saved none, so **Run Campaign** gates exactly what `campaign run PROJECT` gates, including the saved batch per-file threshold while the batch selector still names the project's batch directory.
