@@ -140,6 +140,58 @@ establish their statistical independence.
 Version 2.1 also replays 2.0 decision packets produced by the Python API with
 native integer model inputs. Recovery verifies the packet's original SHA-256.
 
+### Allocate a bounded transaction period
+
+A capacity plan declares a whole number of fictional transactions per case,
+a maximum number of transactions each route can serve in the same period, and
+the allowed routes in each case. Begin with the two-case `study.json` from
+the weighted policy example.
+
+```text
+corridorlab study capacity-template study.json --output capacity.json
+corridorlab study allocate study.json --capacity capacity.json
+```
+
+The template gives each case one transaction, gives each route one slot, and
+allows all routes. Edit those declarations to reflect the period you want to
+model. Case weights from the policy comparison are superseded by explicit
+transaction counts. The solver uses the scenario's original per-transaction
+cost, recipient value and guardrails. In particular the declared volume used
+to calculate liquidity carrying cost stays fixed within both allocations.
+
+To test an independent demand change, save the following as `surge.json`.
+
+```json
+{"version":"corridor-lab.demand-shock/v1","demand":{"control":3,"stress":1}}
+```
+
+```text
+corridorlab study allocate study.json --capacity capacity.json --shock surge.json --output surge-result.json
+```
+
+Under the built-in two-route example, the baseline serves 2 of 2 and the surge
+serves 2 of 4. The completed report is written with exit 1. It lists each
+case's allocation and unserved count, guardrail rejections, and each route's
+used and remaining capacity. `no_eligible_route` identifies an unmet case
+with no permitted route passing its guardrails. `capacity_limited` identifies
+an unmet case with an eligible route whose capacity the allocation cannot use
+to serve another transaction.
+
+The solver maximizes total service first. Among all allocations serving that
+many transactions it maximizes total expected recipient amount or minimizes
+total expected sender cost, as declared in the study. It can reassign an
+earlier case to reach this result. Equal solutions use stable case and route ID
+ordering. The objective covers served transactions only. The shock is optimized
+afresh using the same route capacities and allowed lanes. Its delta compares
+period totals, which may include different numbers of served transactions.
+
+Counts and per-run demand totals range from 0 to 4,096. The largest demand total
+times the number of declared case/route lanes may be at most 2,000,000. Include
+all case and route IDs even when their count is zero. An empty allowed-route
+list models a disconnected case. Exit 0 means all requested demand was served
+in all runs. Exit 1 identifies a completed shortfall, and exit 2 an invalid or
+unwritable request. Output files are create-only.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`

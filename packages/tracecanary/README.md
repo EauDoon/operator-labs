@@ -138,6 +138,25 @@ Rates compare each synthetic population on its own denominator. Changing a thres
 
 By default a completed comparison exits 0. Add `--fail-on-loss` to exit 1 on a preservation regression. No shared candidate identity or an unresolved replay yields an unresolved report and exits 2 with either setting. Invalid inputs exit 2. Reports can be saved atomically to a path separate from both recipes.
 
+### Verify and recover a delivered fixture directory
+
+Keep the original recipe separately when handing off a generated directory. After copying or moving that directory, run the verifier against its actual files.
+
+```text
+tracecanary rehearsal verify case.json received-fixtures --output delivery.json
+```
+
+Verification inventories the directory, checks the delivered recipe, contract, baseline and every numbered candidate against the exact SHA-256 of its expected bytes, then runs the coverage gate on the delivered baseline and candidates using the built-in contract and the independent recipe's threshold. A changed delivered contract cannot weaken this check. The JSON receipt gives each role’s byte-match result, expected synthetic gate outcome and on-disk gate outcome. If altered bytes match a different expected role the receipt lists the possible roles, which can reveal a file swap. Identical synthetic files can legitimately match more than one role. Unexpected names and payload data stay out of the receipt.
+
+Exit 0 means the delivery faithfully reproduces the independent recipe, even when the case deliberately exercises a failing gate. The receipt records the reference study verdict separately. Missing or extra files, changed valid bytes, and different gate outcomes return 1. An invalid recipe, unreadable evidence, nonregular or linked artifacts, an inconclusive gate, or a handoff changing during inspection returns 2. Verification examines up to 64 directory entries, accepts each expected file up to 64 KiB and never traverses subdirectories. Save the receipt outside the handoff. The original reference must be an independent, singly linked regular file outside the handoff. Anyone who controls both the original and the delivery can supply a different study.
+
+To recover after a failed verification, preserve the received directory and generate a new copy from the retained recipe. Inspect the new copy before handing it on.
+
+```text
+tracecanary rehearsal generate case.json --directory recovered-fixtures
+tracecanary rehearsal verify case.json recovered-fixtures --output recovery.json
+```
+
 ## Saved local projects
 
 `tracecanary project create --directory investigation --project-id fictional-campaign --contract contract.json [--input export.json] [--baseline before.json] [--candidate after.json] [--batch-dir exports --batch-recursive --batch-include-paths --batch-minimum-ratio 0.95] [--minimum-ratio 0.95] [--population-scope span --population-minimum 1]` saves a self-contained, portable project: the validated `tracecanary.project/v1` manifest plus explicitly copied synthetic inputs. Relative paths resolve against the project directory, and each input (including the batch directory) records a SHA-256 fingerprint, so `project validate` and `project open` explain missing or modified inputs instead of accepting them silently. Saved settings are separate from result evidence; the desktop **Open Project...** applies them to the selectors only, and reports still require an explicit save. It fills each threshold entry with the saved value and leaves it blank when the project saved none, so **Run Campaign** gates exactly what `campaign run PROJECT` gates, including the saved batch per-file threshold while the batch selector still names the project's batch directory.

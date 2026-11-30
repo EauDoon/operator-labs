@@ -54,6 +54,15 @@ in the weighted objective. TraceCanary 2.1 matches candidates across two recipes
 and compares their field retention rates even when candidate order or population
 changes. Either CLI can return a failing gate to a local test runner.
 
+### Allocate demand and verify a delivery
+
+Corridor Lab 2.2 assigns fictional transactions to eligible routes with finite
+capacity. A separately declared demand shock shows which cases lose service
+and how the total objective changes. TraceCanary 2.2 checks the files a reviewer
+actually received against an independently retained recipe, including each
+synthetic trace's observed gate result. See the [allocation example](packages/corridor-lab/README.md#allocate-a-bounded-transaction-period)
+and [handoff verification](packages/tracecanary/README.md#verify-and-recover-a-delivered-fixture-directory).
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a

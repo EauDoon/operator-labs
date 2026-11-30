@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from tracecanary import __version__, rehearsal, rehearsal_compare
+from tracecanary import __version__, rehearsal, rehearsal_compare, rehearsal_verify
 from tracecanary.canonical import InputError, canonical_json, load_json
 from tracecanary.batching import _load_trace, run_batch
 from tracecanary.checker import check_trace
@@ -185,6 +185,11 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("recipe", type=_cli_path)
     review.add_argument("--format", choices=("json", "markdown"), default="json")
     review.add_argument("--output", type=_cli_path)
+
+    verification = study_commands.add_parser("verify", help="check delivered files against an independent saved recipe")
+    verification.add_argument("reference", type=_cli_path)
+    verification.add_argument("directory", type=_cli_path)
+    verification.add_argument("--output", type=_cli_path, help="write JSON evidence outside the handoff")
 
     compare_designs = study_commands.add_parser("compare", help="replay two designs and match candidate identities")
     compare_designs.add_argument("before", type=_cli_path)
@@ -369,6 +374,10 @@ def _rehearsal(args: Any) -> int:
     if args.study_action == "template":
         rehearsal.write_new_recipe(rehearsal.template(), args.output)
         return EXIT_PASS
+    if args.study_action == "verify":
+        packet = rehearsal_verify.verify(args.reference, args.directory, args.output)
+        _emit(canonical_json(packet), args.output)
+        return _status_exit(packet["delivery_status"])
     if args.study_action == "compare":
         protect_inputs(args.output, [args.before, args.after])
         packet = rehearsal_compare.compare(rehearsal.load_recipe(args.before), rehearsal.load_recipe(args.after))
