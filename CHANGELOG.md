@@ -12,6 +12,23 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-30
+
+### Added
+
+- Corridor Lab evaluates a sealed route decision on separately authored test cases.
+  It supports explicit case mappings, guardrail reasons, a direction-aware comparison
+  against the frozen incumbent, and create-only JSON assessments.
+- TraceCanary compares synthetic recipes by candidate identity. JSON and Markdown
+  include ordinal matches, additions, removals, counts, denominators, exact
+  fraction changes and both rule sets. An opt-in preservation gate detects losses.
+
+### Fixed
+
+- Corridor Lab replays older Python-authored decision packets containing native
+  integer model inputs after a JSON round trip and preserves their original digest.
+- TraceCanary returns a value-free input error for cyclic report destinations.
+
 ## [2.0.0] - 2026-11-30
 
 ### Research workflows
@@ -957,7 +974,8 @@ None.
   `RELEASE-NOTES.md` or `PROGRESS.md`.
 
 [Unreleased]: https://github.com/EauDoon/operator-labs/commits/main
-[2.0.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#reproducible-research-workflows
+[2.1.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#validate-a-later-study
+[2.0.0]: https://github.com/EauDoon/operator-labs/pull/99
 [0.3.0]: https://github.com/EauDoon/operator-labs/compare/2837b4c...corridor-lab-v0.3.0
 [0.2.0]: https://github.com/EauDoon/operator-labs/compare/8f00cde...2837b4c
 [0.1.1]: https://github.com/EauDoon/operator-labs/compare/550a70d...8f00cde

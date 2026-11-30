@@ -103,6 +103,43 @@ under `routes`. Export any study case with `study materialize` to run an existin
 v1 analysis. Study limits are 32 cases, 24 policies, 16 transfers per case and
 8,192 case/outcome evaluations. Study and decision files are limited to 1 MB.
 
+### Evaluate a frozen policy on a holdout
+
+After sealing a decision, author a separate fictional cohort. For example, extend
+the preceding workflow by modeling a higher failure probability on the route
+selected for the outage. The decision packet and training files stay available
+for later replay.
+
+```text
+corridorlab study transfer design.json --case outage --route fictional-gui-tokenized-deposit --from on-time --to failed-recovered --mass 0.22 --output holdout.json
+corridorlab study holdout decision.json --design holdout.json
+```
+
+The command verifies the original packet first. It evaluates its selected routes
+and its original incumbent with the holdout's routes, transaction assumptions,
+case weights and outcome transfers. The holdout's own candidate policies have no
+effect on either set of assignments. The currency pair, objective and guardrails
+must agree between datasets so that the assessments use the same units and rules.
+
+Case IDs match by default. If the holdout uses different IDs, pass
+`--mapping mapping.json` with an object mapping each test case ID to a training
+case ID, such as `{"overnight":"outage","regular":"control"}`. Multiple test
+cases can use the same training assignment. Every referenced route must exist
+in the holdout. Both policy scores show each route, weight, objective contribution
+and guardrail result. Positive signed advantage favors the frozen decision for
+either objective direction.
+
+Exit 0 means the frozen routes meet all holdout guardrails and match or beat
+an eligible incumbent. Exit 1 means at least one guardrail failed or an eligible
+incumbent performed better. Exit 2 means the inputs could not be compared.
+An optional `--output NEW.json` preserves a completed assessment, including
+a regression, in a new file. The report fingerprints both designs and the
+frozen plan. The datasets are operator-declared simulations. The tool cannot
+establish their statistical independence.
+
+Version 2.1 also replays 2.0 decision packets produced by the Python API with
+native integer model inputs. Recovery verifies the packet's original SHA-256.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`

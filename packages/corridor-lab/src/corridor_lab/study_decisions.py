@@ -11,16 +11,17 @@ from .canonical import (
 )
 from .comparison import _guardrail_status
 from .model import evaluate_route
-from .study import Study, load_design
+from .study import Study, _scenario_document, load_design
 
 PACKET = "corridor-lab.study-decision/v1"
 
 
-def compare(study: Study):
+def compare(study: Study, *, policies=None):
     """Weight exact model outputs before formatting. Every case must pass its guardrails."""
     first = next(iter(study.cases.values()))
     maximize = first.objective.metric == "maximize_expected_recipient_amount"
-    policies = study.document["policies"]
+    if policies is None:
+        policies = study.document["policies"]
     rows = {policy: {} for policy in sorted(policies)}
     with local_decimal_context():
         for name, scenario in study.cases.items():
@@ -117,9 +118,18 @@ def replay(raw):
     # Compare typed outputs. Python's native comparison equates True and 1.
     supplied_plan = dict(plan)
     supplied_plan["limit"] = require_integer(plan["limit"], "limit", minimum=0, maximum=len(study.cases))
-    if (item["study_sha256"] != expected["study_sha256"]
-            or item["comparison_sha256"] != expected["comparison_sha256"]
+    recorded_hash = item["study_sha256"]
+    if recorded_hash != expected["study_sha256"]:
+        # 2.0.0 API callers could seal a native int as a numeric JSON token.
+        # The bounded file reader returns Decimal for that token. Recover the
+        # old representation only when its exact original digest agrees.
+        legacy_baseline = _scenario_document(
+            item["study"]["baseline"], next(iter(study.cases.values())), legacy_numbers=True
+        )
+        if recorded_hash != _digest({**study.document, "baseline": legacy_baseline}):
+            raise InputError("decision packet does not match replay")
+    if (item["comparison_sha256"] != expected["comparison_sha256"]
             or not isinstance(plan.get("eligible"), bool) or supplied_plan != expected["plan"]):
         raise InputError("decision packet does not match replay")
-    return {"verified": True, "study_sha256": expected["study_sha256"],
+    return {"verified": True, "study_sha256": recorded_hash,
             "comparison_sha256": expected["comparison_sha256"], "plan": expected["plan"]}

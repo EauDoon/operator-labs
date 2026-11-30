@@ -2,7 +2,7 @@
 
 import sys
 
-from .canonical import MAX_INPUT_BYTES, atomic_write_text, canonical_dumps, load_json
+from .canonical import InputError, MAX_INPUT_BYTES, atomic_write_text, canonical_dumps, load_json
 from .study import load_design, materialize, revise, starter
 from .study_decisions import compare, replay, seal, switches
 
@@ -20,12 +20,17 @@ def add_commands(commands):
         "switch": "model a bounded number of policy changes",
         "seal": "create an independently replayable decision packet",
         "replay": "recompute a decision from its self-contained packet",
+        "holdout": "apply a frozen decision to a separately authored study",
     }
     for name, help_text in specifications.items():
         sub = actions.add_parser(name, help=help_text)
         sub.add_argument("input", help="input JSON file")
         if name in {"split", "transfer", "assign", "materialize"}:
             sub.add_argument("--case", required=True)
+        if name == "holdout":
+            sub.add_argument("--design", required=True, help="held-out study JSON")
+            sub.add_argument("--mapping", help="JSON map from test case IDs to training case IDs")
+            sub.add_argument("--output", help="new assessment JSON")
         if name == "split":
             sub.add_argument("--new-case", required=True)
             sub.add_argument("--weight", required=True)
@@ -49,6 +54,12 @@ def run(args):
     raw = load_json(args.input)
     if args.action == "init":
         result = load_design(starter(raw)).document
+    elif args.action == "holdout":
+        from .study_holdout import assess
+        mapping = load_json(args.mapping) if args.mapping is not None else None
+        if args.mapping is not None and mapping is None:
+            raise InputError("case mapping must be an object")
+        result = assess(raw, load_design(load_json(args.design)), mapping)
     elif args.action == "replay":
         result = replay(raw)
     else:
@@ -69,4 +80,4 @@ def run(args):
         sys.stdout.write("created\n")
     else:
         sys.stdout.write(text)
-    return 0
+    return int(args.action == "holdout" and result["status"] == "regression")
