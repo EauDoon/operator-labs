@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from tracecanary import __version__
+from tracecanary import __version__, rehearsal
 from tracecanary.canonical import InputError, load_json
 from tracecanary.batching import _load_trace, run_batch
 from tracecanary.checker import check_trace
@@ -174,6 +174,18 @@ def build_parser() -> argparse.ArgumentParser:
     batch_coverage.add_argument("--format", choices=("human", "json"), default="json")
     for command in (validate, check, diff, batch, coverage, inspect, gate, rate_diff, matrix, batch_coverage, control, population, dropped):
         command.add_argument("--output", type=_cli_path, help="write a UTF-8 report atomically; cannot replace inputs")
+    study = commands.add_parser("rehearsal", help="design and replay a fictional retention experiment")
+    study_commands = study.add_subparsers(dest="study_action", required=True)
+    author = study_commands.add_parser("template", help="write an editable synthetic recipe to a new file")
+    author.add_argument("--output", required=True, type=_cli_path)
+    generate = study_commands.add_parser("generate", help="materialize repeatable OTLP fixtures in a new directory")
+    generate.add_argument("recipe", type=_cli_path)
+    generate.add_argument("--directory", required=True, type=_cli_path)
+    review = study_commands.add_parser("review", help="test candidate expectations and the portfolio pass floor")
+    review.add_argument("recipe", type=_cli_path)
+    review.add_argument("--format", choices=("json", "markdown"), default="json")
+    review.add_argument("--output", type=_cli_path)
+
     fixture = commands.add_parser("fixture", help="write synthetic fixtures")
     fixture_commands = fixture.add_subparsers(dest="fixture_command", required=True, parser_class=_ArgumentParser)
     create = fixture_commands.add_parser("create", help="write the synthetic fixture bundle")
@@ -270,6 +282,8 @@ def campaign_run_options(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
 def main(argv: Sequence[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
+        if args.command == "rehearsal":
+            return _rehearsal(args)
         if args.command == "fixture":
             write_bundle(args.output)
             print(f"Synthetic fixture bundle created at {args.output}")
@@ -336,6 +350,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     except OSError:
         print("TraceCanary: UNRESOLVED: input or output could not be accessed", file=sys.stderr)
         return EXIT_UNRESOLVED
+
+
+def _rehearsal(args: Any) -> int:
+    if args.study_action == "template":
+        rehearsal.write_template(args.output)
+        return EXIT_PASS
+    recipe = rehearsal.load_recipe(args.recipe)
+    if args.study_action == "generate":
+        rehearsal.generate(recipe, args.directory)
+        return EXIT_PASS
+    protect_inputs(args.output, [args.recipe])
+    packet = rehearsal.review(recipe)
+    _emit(rehearsal.render_review(packet, args.format), args.output)
+    return _status_exit(packet["status"])
 
 
 def _project(args: Any) -> int:
