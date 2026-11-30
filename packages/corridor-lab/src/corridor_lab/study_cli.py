@@ -22,6 +22,7 @@ def add_commands(commands):
         "replay": "recompute a decision from its self-contained packet",
         "capacity-template": "author demand, route capacities and admissible lanes",
         "allocate": "allocate fictional transactions and assess a demand shock",
+        "expand": "find the fewest eligible new route slots that can meet per-case service minimums",
         "holdout": "apply a frozen decision to a separately authored study",
     }
     for name, help_text in specifications.items():
@@ -29,10 +30,16 @@ def add_commands(commands):
         sub.add_argument("input", help="input JSON file")
         if name in {"split", "transfer", "assign", "materialize"}:
             sub.add_argument("--case", required=True)
-        if name == "allocate":
+        if name in {"allocate", "expand"}:
             sub.add_argument("--capacity", required=True, help="capacity plan JSON")
             sub.add_argument("--shock", help="independently declared demand shock JSON")
-            sub.add_argument("--output", help="new allocation report JSON")
+            if name == "expand":
+                sub.add_argument("--targets", required=True, help="case minimums and per-route expansion bounds")
+                outputs = sub.add_mutually_exclusive_group()
+                outputs.add_argument("--output", help="new expansion receipt JSON")
+                outputs.add_argument("--verify", help="verify a saved receipt against these primary inputs")
+            else:
+                sub.add_argument("--output", help="new allocation report JSON")
         if name == "capacity-template":
             sub.add_argument("--output", required=True, help="new capacity plan JSON")
         if name == "holdout":
@@ -75,12 +82,19 @@ def run(args):
         if args.action == "capacity-template":
             from .study_capacity import template
             result = template(study)
-        elif args.action == "allocate":
+        elif args.action in {"allocate", "expand"}:
             from .study_capacity import allocate
             shock = load_json(args.shock) if args.shock is not None else None
             if args.shock is not None and shock is None:
                 raise InputError("demand shock must be an object")
-            result = allocate(study, load_json(args.capacity), shock)
+            capacity = load_json(args.capacity)
+            if args.action == "expand":
+                from .study_expansion import expand, verify_receipt
+                result = expand(study, capacity, load_json(args.targets), shock)
+                if args.verify is not None:
+                    result = verify_receipt(result, load_json(args.verify))
+            else:
+                result = allocate(study, capacity, shock)
         elif args.action in {"split", "transfer", "assign"}:
             result = revise(study, args)
         elif args.action == "materialize":
@@ -97,4 +111,5 @@ def run(args):
         sys.stdout.write("created\n")
     else:
         sys.stdout.write(text)
-    return int(result.get("status") in {"regression", "shortfall"} and args.action in {"holdout", "allocate"})
+    failure_status = {"holdout": "regression", "allocate": "shortfall", "expand": "infeasible"}
+    return int(args.action in failure_status and result.get("status") == failure_status[args.action])

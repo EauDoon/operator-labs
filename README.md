@@ -63,6 +63,14 @@ actually received against an independently retained recipe, including each
 synthetic trace's observed gate result. See the [allocation example](packages/corridor-lab/README.md#allocate-a-bounded-transaction-period)
 and [handoff verification](packages/tracecanary/README.md#verify-and-recover-a-delivered-fixture-directory).
 
+### Plan the smallest route expansion
+
+After the allocation identifies a shortfall, Corridor Lab 2.3 finds the fewest
+additional route slots needed to meet per-case service commitments within declared
+expansion bounds. It can also show when reallocating existing slots is sufficient
+or when the commitments are infeasible. A reviewer can recompute the receipt
+from the original inputs. See the [worked expansion and recovery example](packages/corridor-lab/README.md#minimum-route-expansion).
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a

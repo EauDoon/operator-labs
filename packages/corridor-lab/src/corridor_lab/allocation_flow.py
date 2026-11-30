@@ -20,15 +20,21 @@ def _add(graph, source, target, capacity, cost):
     return edge
 
 
-def allocate_units(demand, capacity, costs):
+def allocate_units(demand, capacity, costs, *, minimum=None):
     """Maximize throughput, then minimize the sum of nonnegative integer unit costs."""
     cases, routes = sorted(demand), sorted(capacity)
     case_node = {name: i for i, name in enumerate(cases, 1)}
     route_node = {name: i for i, name in enumerate(routes, 1 + len(cases))}
     sink = len(cases) + len(routes) + 1
     graph = [[] for _ in range(sink + 1)]
+    # All lane costs are nonnegative. This penalty exceeds the entire possible
+    # economic spread, so a served minimum unit has priority over an excess one.
+    excess_cost = 1 + sum(demand.values()) * max(costs.values(), default=0) if minimum is not None else 0
     for case in cases:
-        _add(graph, 0, case_node[case], demand[case], 0)
+        guaranteed = minimum[case] if minimum is not None else demand[case]
+        _add(graph, 0, case_node[case], guaranteed, 0)
+        if guaranteed < demand[case]:
+            _add(graph, 0, case_node[case], demand[case] - guaranteed, excess_cost)
     links = {}
     for (case, route), cost in sorted(costs.items()):
         limit = min(demand[case], capacity[route])
