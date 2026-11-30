@@ -12,6 +12,18 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-11-30
+
+### Added
+
+- Corridor Lab finds minimum route-capacity additions for per-case service
+  commitments under the original study and a declared demand shock. Each
+  route has a maximum permitted increase. Results include a lower bound,
+  proposed additions and a full-demand allocation that honors the commitments,
+  or a witness to infeasibility. Existing inputs can verify a saved result.
+- The repository's lockstep policy also advances TraceCanary's package marker
+  to 2.3.0. Its 2.2 handoff-verification workflow carries forward.
+
 ## [2.2.0] - 2026-11-30
 
 ### Added
@@ -991,7 +1003,8 @@ None.
   `RELEASE-NOTES.md` or `PROGRESS.md`.
 
 [Unreleased]: https://github.com/EauDoon/operator-labs/commits/main
-[2.2.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#allocate-demand-and-verify-a-delivery
+[2.3.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#plan-the-smallest-route-expansion
+[2.2.0]: https://github.com/EauDoon/operator-labs/pull/101
 [2.1.0]: https://github.com/EauDoon/operator-labs/pull/100
 [2.0.0]: https://github.com/EauDoon/operator-labs/pull/99
 [0.3.0]: https://github.com/EauDoon/operator-labs/compare/2837b4c...corridor-lab-v0.3.0

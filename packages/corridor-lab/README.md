@@ -192,6 +192,85 @@ list models a disconnected case. Exit 0 means all requested demand was served
 in all runs. Exit 1 identifies a completed shortfall, and exit 2 an invalid or
 unwritable request. Output files are create-only.
 
+### Minimum route expansion
+
+A practitioner who has observed a shortfall in `study allocate` needs to know
+which routes can absorb it and how many extra transactions they must support.
+Start with the original fictional study and capacity plan, a separately declared
+demand shock if relevant, and explicit case minimums and upper bounds for each
+route's expansion. Keep the study's guardrails and allowed lanes.
+
+Consider two cases with one exclusive eligible route each. Each route initially
+holds one slot. If the service minimums are two transactions for the first case
+and one for the second, exactly one extra slot on the first route must suffice.
+Zero extras, an extra on the second route, or a two-slot minimum falsifies the
+plan. If the first route cannot expand, the same request is infeasible. A saved
+result must also verify from the moved primary inputs, and a changed allocation
+in that result must fail verification.
+
+Using the two-case built-in `study.json` and the `surge.json` above (3 control,
+1 stress), save this capacity plan as `exclusive.json`.
+
+```json
+{
+  "version": "corridor-lab.capacity/v1",
+  "demand": {"control": 1, "stress": 1},
+  "route_capacity": {"fictional-gui-linked-instant": 1, "fictional-gui-tokenized-deposit": 1},
+  "allowed_routes": {"control": ["fictional-gui-linked-instant"], "stress": ["fictional-gui-tokenized-deposit"]}
+}
+```
+
+Save the commitments and permitted increases as `targets.json`.
+
+```json
+{
+  "version": "corridor-lab.service-targets/v1",
+  "minimum_service": {"control": 2, "stress": 1},
+  "max_additional": {"fictional-gui-linked-instant": 1, "fictional-gui-tokenized-deposit": 2}
+}
+```
+
+```text
+corridorlab study expand study.json --capacity exclusive.json --targets targets.json --shock surge.json --output expansion.json
+corridorlab study expand study.json --capacity exclusive.json --targets targets.json --shock surge.json --verify expansion.json
+```
+
+The original capacity serves 2 of the 3 promised transactions. At least one
+additional slot is necessary because each slot can serve one transaction.
+The result adds one linked-instant slot and assigns it to control. Three of
+four total requests are served, meeting both commitments. If control cannot
+expand, change its route's maximum to zero in a new targets file and run again.
+The maximum attainable target service falls to 2/3 and the new receipt reports
+`infeasible`. Restoring the original bounds reproduces the feasible result.
+
+`base_target_service` measures how many committed transactions fit in current
+capacity when those commitments take priority. Subtracting it from `target_total`
+gives the reported `slot_lower_bound`. The planner uses whole-transaction
+flow with separate existing and additional capacity on each eligible route.
+It maximizes target service, minimizes additions and then uses the study's
+economic objective to choose among target assignments. For a feasible solution,
+`minimum_additional_slots` attains the lower bound. Within the chosen expansion,
+the full-demand allocation preserves the case minimums, maximizes service, and
+optimizes the declared objective. Other equally small expansions can differ in
+how much noncommitted demand they serve. A feasible zero-slot solution can still
+require moving existing capacity from one case to another.
+
+An infeasible receipt has no proposed additions or expanded allocation.
+`target_shortfalls_at_bounds` shows the shortfalls of one maximum-service
+assignment. With shared routes, a different assignment can move a shortfall
+between cases. Limits apply to whole transactions per period. Slot costs are
+uniform, each upper bound is nonnegative, and total per-route expanded capacity
+must fit the 4,096-slot capacity contract. Minimums cannot exceed effective
+demand. All case and route IDs must be specified.
+
+Planning returns 0 for feasible, 1 for infeasible and 2 for invalid input.
+`--output` creates a new receipt for either completed result. A peer can move
+the four primary input files and the receipt, then run the same command with
+`--verify`. Verification returns 0 for a faithfully recomputed result, including
+infeasibility, and 2 for changed inputs or a changed receipt. The receipt binds
+the original study, capacity plan, targets and optional shock by their normalized
+content. Its fingerprints support reproducibility and do not authenticate authorship.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`
