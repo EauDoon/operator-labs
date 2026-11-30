@@ -12,6 +12,23 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-11-30
+
+### Added
+
+- Corridor Lab allocates bounded whole-transaction demand across shared route
+  capacity and guardrail-eligible lanes. It maximizes transactions served before
+  optimizing the declared objective. An independent demand shock reuses the same
+  capacities and reports the change in service, shortfall and objective.
+- TraceCanary verifies a physically delivered synthetic fixture directory against
+  a separately retained recipe and the packaged reference contract. It compares
+  actual bytes and recomputes coverage gates from the received traces.
+
+### Fixed
+
+- Corridor Lab report path validation returns exit 2 for cyclic destinations,
+  including a missing parent followed by a reference back to the cycle.
+
 ## [2.1.0] - 2026-11-30
 
 ### Added
@@ -974,7 +991,8 @@ None.
   `RELEASE-NOTES.md` or `PROGRESS.md`.
 
 [Unreleased]: https://github.com/EauDoon/operator-labs/commits/main
-[2.1.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#validate-a-later-study
+[2.2.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#allocate-demand-and-verify-a-delivery
+[2.1.0]: https://github.com/EauDoon/operator-labs/pull/100
 [2.0.0]: https://github.com/EauDoon/operator-labs/pull/99
 [0.3.0]: https://github.com/EauDoon/operator-labs/compare/2837b4c...corridor-lab-v0.3.0
 [0.2.0]: https://github.com/EauDoon/operator-labs/compare/8f00cde...2837b4c

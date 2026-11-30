@@ -125,6 +125,8 @@ def check_rehearsal_journey(root, run, protected):
 
     generated = material(first)
     assert generated and generated == material(second)
+
+    check_fixture_handoff(root, run, moved, first)
     report = json.loads(run("rehearsal", "review", moved, "--format", "json"))
     assert report['status'] == 'pass' and report['matched_expectations'] == 2
     assert [row['observed'] for row in report['candidates']] == ['pass', 'regression']
@@ -174,6 +176,29 @@ def check_rehearsal_journey(root, run, protected):
     assert review.strip() and all(value not in review for value in protected)
     run("rehearsal", "generate", moved, "--directory", first, expected=2)
     assert material(first) == generated
+
+
+def check_fixture_handoff(root, run, recipe, generated):
+    """A recipient can verify transferred fixture bytes with their separate recipe."""
+    handoff = root / "moved synthetic handoff"
+    generated.rename(handoff)
+    try:
+        verified = json.loads(run("rehearsal", "verify", recipe, handoff))
+        assert verified["delivery_status"] == "pass"
+        negative = next(row for row in verified["artifacts"] if row["role"] == "candidate-0002")
+        assert negative["actual_gate"] == negative["reference_gate"] == "regression"
+        candidate = handoff / "candidate-0002.json"
+        original = candidate.read_bytes()
+        candidate.write_bytes((handoff / "candidate-0001.json").read_bytes())
+        mismatch = json.loads(run("rehearsal", "verify", recipe, handoff, expected=1))
+        assert mismatch["delivery_status"] == "regression"
+        changed = next(row for row in mismatch["artifacts"] if row["role"] == "candidate-0002")
+        assert changed["bytes_match"] is False and changed["actual_gate"] == "pass"
+        assert changed["reference_gate"] == "regression"
+        candidate.write_bytes(original)
+        assert json.loads(run("rehearsal", "verify", recipe, handoff)) == verified
+    finally:
+        handoff.rename(generated)
 
 
 if __name__ == "__main__":

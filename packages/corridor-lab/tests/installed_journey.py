@@ -102,6 +102,41 @@ def check_study_journey(root, run):
 
     check_holdout_journey(root, run, transfer, switch)
 
+    check_capacity_journey(root, run, root / "archived inputs" / "study.json")
+
+
+def check_capacity_journey(root, run, study):
+    """Serve a restricted cohort by routing flexible demand to its alternative."""
+    request = root / "normal capacity.json"
+    run("study", "capacity-template", study, "--output", request)
+    capacity = json.loads(request.read_bytes())
+    design = json.loads(study.read_bytes())
+    first = design["policies"]["current"]["control"]
+    second = design["policies"]["proposed"]["control"]
+    capacity["demand"] = {"control": 2, "stress": 2}
+    capacity["route_capacity"] = {route: 2 if route in (first, second) else 0
+                                  for route in capacity["route_capacity"]}
+    capacity["allowed_routes"] = {"control": [first, second], "stress": [second]}
+    study_bytes = study.read_bytes()
+    request.write_text(json.dumps(capacity), encoding="utf-8")
+    normal = json.loads(run("study", "allocate", study, "--capacity", request))["baseline"]
+    assert (normal["served"], normal["unserved"]) == (4, 0)
+    assert normal["cases"]["control"]["allocation"] == {first: 2}
+    assert normal["cases"]["stress"]["allocation"] == {second: 2}
+    shock = root / "surge.json"
+    shock.write_text(json.dumps({"version": "corridor-lab.demand-shock/v1",
+                                 "demand": {"control": 4, "stress": 1}}), encoding="utf-8")
+    output = root / "capacity result.json"
+    run("study", "allocate", study, "--capacity", request, "--shock", shock, "--output", output, expected=1)
+    result = json.loads(output.read_bytes())
+    assert result["baseline"] == normal
+    assert (result["shock"]["demand"], result["shock"]["served"], result["shock"]["unserved"]) == (5, 4, 1)
+    assert sum(row["used"] for row in result["shock"]["routes"].values()) == 4
+    assert study.read_bytes() == study_bytes
+    result_bytes = output.read_bytes()
+    run("study", "allocate", study, "--capacity", request, "--output", output, expected=2)
+    assert output.read_bytes() == result_bytes
+
 
 def check_holdout_journey(root, run, packet, frozen_plan):
     """An independently authored scenario can overturn an otherwise valid decision."""

@@ -20,6 +20,8 @@ def add_commands(commands):
         "switch": "model a bounded number of policy changes",
         "seal": "create an independently replayable decision packet",
         "replay": "recompute a decision from its self-contained packet",
+        "capacity-template": "author demand, route capacities and admissible lanes",
+        "allocate": "allocate fictional transactions and assess a demand shock",
         "holdout": "apply a frozen decision to a separately authored study",
     }
     for name, help_text in specifications.items():
@@ -27,6 +29,12 @@ def add_commands(commands):
         sub.add_argument("input", help="input JSON file")
         if name in {"split", "transfer", "assign", "materialize"}:
             sub.add_argument("--case", required=True)
+        if name == "allocate":
+            sub.add_argument("--capacity", required=True, help="capacity plan JSON")
+            sub.add_argument("--shock", help="independently declared demand shock JSON")
+            sub.add_argument("--output", help="new allocation report JSON")
+        if name == "capacity-template":
+            sub.add_argument("--output", required=True, help="new capacity plan JSON")
         if name == "holdout":
             sub.add_argument("--design", required=True, help="held-out study JSON")
             sub.add_argument("--mapping", help="JSON map from test case IDs to training case IDs")
@@ -64,7 +72,16 @@ def run(args):
         result = replay(raw)
     else:
         study = load_design(raw)
-        if args.action in {"split", "transfer", "assign"}:
+        if args.action == "capacity-template":
+            from .study_capacity import template
+            result = template(study)
+        elif args.action == "allocate":
+            from .study_capacity import allocate
+            shock = load_json(args.shock) if args.shock is not None else None
+            if args.shock is not None and shock is None:
+                raise InputError("demand shock must be an object")
+            result = allocate(study, load_json(args.capacity), shock)
+        elif args.action in {"split", "transfer", "assign"}:
             result = revise(study, args)
         elif args.action == "materialize":
             result = materialize(study, args.case)
@@ -80,4 +97,4 @@ def run(args):
         sys.stdout.write("created\n")
     else:
         sys.stdout.write(text)
-    return int(args.action == "holdout" and result["status"] == "regression")
+    return int(result.get("status") in {"regression", "shortfall"} and args.action in {"holdout", "allocate"})
