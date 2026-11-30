@@ -23,6 +23,7 @@ def add_commands(commands):
         "capacity-template": "author demand, route capacities and admissible lanes",
         "allocate": "allocate fictional transactions and assess a demand shock",
         "expand": "find the fewest eligible new route slots that can meet per-case service minimums",
+        "stress-expansion": "test the fixed additions from a verified expansion in a held-out period",
         "holdout": "apply a frozen decision to a separately authored study",
     }
     for name, help_text in specifications.items():
@@ -30,11 +31,16 @@ def add_commands(commands):
         sub.add_argument("input", help="input JSON file")
         if name in {"split", "transfer", "assign", "materialize"}:
             sub.add_argument("--case", required=True)
-        if name in {"allocate", "expand"}:
+        if name in {"allocate", "expand", "stress-expansion"}:
             sub.add_argument("--capacity", required=True, help="capacity plan JSON")
             sub.add_argument("--shock", help="independently declared demand shock JSON")
-            if name == "expand":
-                sub.add_argument("--targets", required=True, help="case minimums and per-route expansion bounds")
+            if name in {"expand", "stress-expansion"}:
+                sub.add_argument("--targets", required=True, help="training case minimums and route expansion bounds")
+            if name == "stress-expansion":
+                sub.add_argument("--receipt", required=True, help="verified expansion receipt from the training period")
+                sub.add_argument("--holdout", required=True, help="new demand, service minimums and closed routes")
+                sub.add_argument("--output", help="new held-out assessment JSON")
+            elif name == "expand":
                 outputs = sub.add_mutually_exclusive_group()
                 outputs.add_argument("--output", help="new expansion receipt JSON")
                 outputs.add_argument("--verify", help="verify a saved receipt against these primary inputs")
@@ -82,13 +88,17 @@ def run(args):
         if args.action == "capacity-template":
             from .study_capacity import template
             result = template(study)
-        elif args.action in {"allocate", "expand"}:
+        elif args.action in {"allocate", "expand", "stress-expansion"}:
             from .study_capacity import allocate
             shock = load_json(args.shock) if args.shock is not None else None
             if args.shock is not None and shock is None:
                 raise InputError("demand shock must be an object")
             capacity = load_json(args.capacity)
-            if args.action == "expand":
+            if args.action == "stress-expansion":
+                from .study_expansion_holdout import assess
+                result = assess(study, capacity, load_json(args.targets), load_json(args.receipt),
+                                load_json(args.holdout), shock)
+            elif args.action == "expand":
                 from .study_expansion import expand, verify_receipt
                 result = expand(study, capacity, load_json(args.targets), shock)
                 if args.verify is not None:
@@ -111,5 +121,6 @@ def run(args):
         sys.stdout.write("created\n")
     else:
         sys.stdout.write(text)
-    failure_status = {"holdout": "regression", "allocate": "shortfall", "expand": "infeasible"}
+    failure_status = {"holdout": "regression", "allocate": "shortfall", "expand": "infeasible",
+                      "stress-expansion": "shortfall"}
     return int(args.action in failure_status and result.get("status") == failure_status[args.action])

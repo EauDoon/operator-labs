@@ -71,6 +71,13 @@ expansion bounds. It can also show when reallocating existing slots is sufficien
 or when the commitments are infeasible. A reviewer can recompute the receipt
 from the original inputs. See the [worked expansion and recovery example](packages/corridor-lab/README.md#minimum-route-expansion).
 
+### Stress-test the chosen expansion
+
+Corridor Lab 2.4 evaluates the exact additions on a verified expansion receipt
+against another period's demand, per-case service commitments and route outages.
+It shows what the investment contributes and which commitments miss.
+[Run the fixed-expansion example](packages/corridor-lab/README.md#stress-test-a-fixed-expansion).
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a
