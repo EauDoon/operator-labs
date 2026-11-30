@@ -100,6 +100,34 @@ def check_study_journey(root, run):
     run("study", "replay", broken, expected=2)
     assert run("study", "replay", transfer) == fresh
 
+    check_holdout_journey(root, run, transfer, switch)
+
+
+def check_holdout_journey(root, run, packet, frozen_plan):
+    """An independently authored scenario can overturn an otherwise valid decision."""
+    frozen_bytes = packet.read_bytes()
+    design = json.loads(frozen_bytes)["study"]
+    design["cases"]["control"]["weight"] = "0.6"
+    design["cases"]["stress"]["weight"] = "0.4"
+    test = root / "held out study.json"
+    test.write_text(json.dumps(design), encoding="utf-8")
+    positive = json.loads(run("study", "holdout", packet, "--design", test))
+    assert positive["status"] == "pass"
+    assert positive["frozen"]["eligible"] and positive["incumbent"]["eligible"]
+
+    changed_route = frozen_plan["assignments"]["control"]
+    for route in design["baseline"]["routes"]:
+        if route["route_id"] == changed_route:
+            route["fx_rate"] = "1.10"
+    # These declarations intentionally prefer the incumbent. Holdout must
+    # evaluate the previously sealed choices, even when new policies disagree.
+    design["policies"]["proposed"] = dict(design["policies"]["current"])
+    negative = root / "lower rate.json"
+    negative.write_text(json.dumps(design), encoding="utf-8")
+    report = json.loads(run("study", "holdout", packet, "--design", negative, expected=1))
+    assert report["status"] == "regression" and report["signed_advantage"].startswith("-")
+    assert packet.read_bytes() == frozen_bytes
+
 
 def check_saved_routes_journey(root, run):
     """A project whose routes sit beside the scenario, as in examples/fictional-corridor."""
