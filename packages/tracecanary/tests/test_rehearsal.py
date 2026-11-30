@@ -143,3 +143,67 @@ class RehearsalTests(unittest.TestCase):
         write_json(self.recipe, {"wrong": True})
         self.assertEqual(self.review("--format", "markdown", "--output", dest)[0], 2)
         self.assertEqual(dest.read_text(), text)
+
+    def test_repair_minimal_additions_verified_by_existing_gate(self):
+        self.data["minimum_ratio"] = "0.500001"
+        self.data["candidates"][1]["retain"] = {"resource": 0, "span": 4, "event": 2}
+        write_json(self.recipe, self.data)
+        original = self.recipe.read_bytes()
+        dest = self.root / "repaired.json"
+        code, text, err = run_cli("rehearsal", "repair", self.recipe, "--candidate", "partial-events", "--output", dest)
+        self.assertEqual((code, err), (0, ""))
+        receipt = json.loads(text)
+        self.assertEqual(receipt["changes"], [
+            {"scope": "resource", "before": 0, "after": 3, "added": 3},
+            {"scope": "event", "before": 2, "after": 3, "added": 1},
+        ])
+        self.assertEqual((receipt["previous_observed"], receipt["proposed_observed"]), ("regression", "pass"))
+        self.assertNotIn("partial-events", text)
+        self.assertEqual(self.recipe.read_bytes(), original)
+        fixed = json.loads(dest.read_bytes())
+        self.assertEqual(fixed["candidates"][0], self.data["candidates"][0])
+        self.assertEqual(fixed["candidates"][1], {
+            "name": "partial-events", "retain": {"resource": 3, "span": 4, "event": 3}, "expect": "pass"})
+        self.assertEqual({k: v for k, v in fixed.items() if k != "candidates"},
+                         {k: v for k, v in self.data.items() if k != "candidates"})
+        replay = self.root / "after"
+        self.assertEqual(run_cli("rehearsal", "generate", dest, "--directory", replay)[0], 0)
+        self.assertEqual(run_cli("coverage-gate", "--contract", replay / "contract.json",
+                                 "--input", replay / "candidate-0002.json", "--minimum-ratio", "0.500001")[0], 0)
+        for change in receipt["changes"]:
+            reduced = json.loads(dest.read_bytes())
+            reduced["candidates"][1]["retain"][change["scope"]] -= 1
+            write_json(self.root / "reduced.json", reduced)
+            self.assertEqual(run_cli("rehearsal", "review", self.root / "reduced.json")[0], 1)
+
+    def test_repair_zero_ratio_and_unrelated_regression(self):
+        self.data["minimum_ratio"] = "0"
+        self.data["candidates"][0]["expect"] = "regression"
+        self.data["candidates"][1]["retain"] = {"event": 0}
+        write_json(self.recipe, self.data)
+        dest = self.root / "proposal"
+        code, text, _ = run_cli("rehearsal", "repair", self.recipe, "--candidate", "partial-events", "--output", dest)
+        self.assertEqual(code, 1)
+        receipt = json.loads(text)
+        self.assertEqual(receipt["changes"], [{"scope": "event", "before": 0, "after": 1, "added": 1}])
+        self.assertEqual((receipt["proposed_observed"], receipt["study_status"]), ("pass", "regression"))
+        self.assertEqual(run_cli("rehearsal", "review", dest)[0], 1)
+        duplicate = self.root / "again"
+        code, text, _ = run_cli("rehearsal", "repair", dest, "--candidate", "partial-events", "--output", duplicate)
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(text)["changes"], [])
+        self.assertEqual(dest.read_bytes(), duplicate.read_bytes())
+
+    def test_repair_rejects_unknown_candidate_and_output_collisions(self):
+        dest = self.root / "proposal"
+        self.assertEqual(run_cli("rehearsal", "repair", self.recipe, "--candidate", "missing", "--output", dest)[0], 2)
+        self.assertFalse(dest.exists())
+        original = self.recipe.read_bytes()
+        alias = self.root / "hardlink"
+        os.link(self.recipe, alias)
+        dest.write_bytes(b"existing proposal")
+        for output in (self.recipe, alias, dest):
+            result = run_cli("rehearsal", "repair", self.recipe, "--candidate", "control", "--output", output)
+            self.assertEqual(result[:2], (2, ""))
+        self.assertEqual(dest.read_bytes(), b"existing proposal")
+        self.assertEqual(self.recipe.read_bytes(), original)

@@ -128,7 +128,20 @@ def check_rehearsal_journey(root, run, protected):
     report = json.loads(run("rehearsal", "review", moved, "--format", "json"))
     assert report['status'] == 'pass' and report['matched_expectations'] == 2
     assert [row['observed'] for row in report['candidates']] == ['pass', 'regression']
-    recipe_data = json.loads(moved.read_bytes())
+    originals = moved.read_bytes()
+    recipe_data = json.loads(originals)
+    fixed = root / 'repaired recipe.json'
+    run('rehearsal', 'repair', moved, '--candidate', 'partial-events', '--output', fixed)
+    assert moved.read_bytes() == originals
+    candidate = json.loads(fixed.read_bytes())
+    assert candidate['candidates'][0] == recipe_data['candidates'][0]
+    assert candidate['candidates'][1]['retain']['event'] == 3
+    assert candidate['candidates'][1]['expect'] == 'pass'
+    observed = json.loads(run('rehearsal', 'review', fixed, '--format', 'json'))
+    assert observed['passing_candidates'] == 2 and observed['status'] == 'pass'
+    preserved = fixed.read_bytes()
+    run('rehearsal', 'repair', moved, '--candidate', 'partial-events', '--output', fixed, expected=2)
+    assert fixed.read_bytes() == preserved
     recipe_data['candidates'][1]['expect'] = 'pass'
     mismatch = root / 'mismatched expectation.json'
     mismatch.write_text(json.dumps(recipe_data), encoding='utf-8')

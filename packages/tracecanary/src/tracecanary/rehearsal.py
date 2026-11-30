@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
@@ -36,15 +37,15 @@ def template() -> dict:
     }
 
 
-def write_template(output: Path) -> None:
-    """Publish a complete editable template without replacing an existing path."""
+def write_new_recipe(recipe: dict, output: Path) -> None:
+    """Publish a complete editable recipe without replacing an existing path."""
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".rehearsal-") as temporary:
         staged = Path(temporary) / "recipe.json"
-        staged.write_text(json.dumps(template(), indent=2) + "\n", encoding="utf-8", newline="\n")
+        staged.write_text(json.dumps(recipe, indent=2) + "\n", encoding="utf-8", newline="\n")
         try:
             os.link(staged, output)
         except FileExistsError as exc:
-            raise InputError("template output must be a new file") from exc
+            raise InputError("recipe output must be a new file") from exc
 
 
 def _integer(value, low, high, field):
@@ -192,6 +193,52 @@ def review(recipe: dict) -> dict:
     }
     ensure_object_values_absent(packet, tuple(c.value for c in contract.canaries))
     return packet
+
+
+def repair(recipe: dict, candidate: str) -> tuple[dict, dict]:
+    """Find the fewest added field occurrences that make one candidate pass."""
+    index = next((i for i, arm in enumerate(recipe["candidates"]) if arm["name"] == candidate), None)
+    if index is None:
+        raise InputError("selected candidate does not exist in the recipe")
+
+    previous = review(recipe)
+    proposal = deepcopy(recipe)
+    arm = proposal["candidates"][index]
+    before = previous["candidates"][index]
+    threshold = _parse_minimum_ratio(recipe["minimum_ratio"])
+    changes = []
+    for field in before["fields"]:
+        # Each requirement needs at least one presence, including at ratio zero.
+        minimum = max(1, math.ceil(threshold * field["entities"]))
+        present = field["present"]
+        if minimum > present:
+            arm["retain"][field["scope"]] = minimum
+            changes.append({"scope": field["scope"], "before": present, "after": minimum,
+                            "added": minimum - present})
+    arm["expect"] = "pass"
+    verified = review(proposal)
+    after = verified["candidates"][index]
+    if after["observed"] != "pass" or verified["status"] == "unresolved":
+        raise InputError("the proposed recipe did not produce a verified repair")
+    receipt = {
+        "version": "tracecanary.rehearsal-repair/v1",
+        "candidate": before["id"],
+        "changes": changes,
+        "minimum_ratio": recipe["minimum_ratio"],
+        "population": recipe["population"],
+        "previous_expected": before["expected"],
+        "previous_observed": before["observed"],
+        "proposed_expected": after["expected"],
+        "proposed_observed": after["observed"],
+        "previous_recipe_sha256": previous["recipe_sha256"],
+        "proposed_recipe_sha256": verified["recipe_sha256"],
+        "passing_candidates": verified["passing_candidates"],
+        "minimum_passing": verified["minimum_passing"],
+        "matched_expectations": verified["matched_expectations"],
+        "candidate_count": len(verified["candidates"]),
+        "study_status": verified["status"],
+    }
+    return proposal, receipt
 
 
 def render_review(packet: dict, output_format: str) -> str:

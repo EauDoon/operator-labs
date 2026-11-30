@@ -114,6 +114,17 @@ The example expects the control to pass and the second candidate to fail with 2/
 
 Review recomputes the fixtures from the recipe. JSON and Markdown packets use candidate ordinals in recipe order, record expected and observed outcomes, field denominators, finding codes and SHA-256 digests, and omit local names, paths, trace values and canaries. Generation writes its canonical recipe, pinned contract, baseline and numbered synthetic OTLP files together. A copied canonical recipe can regenerate the same bytes with the same generator version. Match the fingerprints in the packet against the generated files when handing a case to another reviewer. An existing fixture directory is refused. If the process is terminated during publication and leaves an empty reservation, replay the saved recipe to a fresh directory. Keep `contract.json` with the replay inputs since it contains the synthetic canary configuration.
 
+### Repair one candidate
+
+```text
+tracecanary rehearsal repair case.json --candidate partial-events --output repaired.json
+tracecanary rehearsal review repaired.json --format markdown
+```
+
+Repair writes a fresh recipe after replaying it through the existing coverage gate. At a threshold of 0.75 and a population of four, the example adds one required event field, moving from two retained events to three. For each scope it rounds the exact required count up and keeps at least one occurrence even when the ratio is zero. Counts already above the threshold stay as authored. The selected candidate now expects a pass. Other candidates, the original recipe and the study floor are preserved.
+
+The JSON receipt lists the per-scope changes, original and proposed recipe fingerprints, verified candidate result and overall study verdict. Exit 0 means the proposed study passed. Exit 1 means the verified proposal was written and other study requirements still fail. Exit 2 means no proposal was written. Existing output paths are refused.
+
 ## Saved local projects
 
 `tracecanary project create --directory investigation --project-id fictional-campaign --contract contract.json [--input export.json] [--baseline before.json] [--candidate after.json] [--batch-dir exports --batch-recursive --batch-include-paths --batch-minimum-ratio 0.95] [--minimum-ratio 0.95] [--population-scope span --population-minimum 1]` saves a self-contained, portable project: the validated `tracecanary.project/v1` manifest plus explicitly copied synthetic inputs. Relative paths resolve against the project directory, and each input (including the batch directory) records a SHA-256 fingerprint, so `project validate` and `project open` explain missing or modified inputs instead of accepting them silently. Saved settings are separate from result evidence; the desktop **Open Project...** applies them to the selectors only, and reports still require an explicit save. It fills each threshold entry with the saved value and leaves it blank when the project saved none, so **Run Campaign** gates exactly what `campaign run PROJECT` gates, including the saved batch per-file threshold while the batch selector still names the project's batch directory.
