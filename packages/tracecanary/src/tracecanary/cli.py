@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from tracecanary import __version__, rehearsal
-from tracecanary.canonical import InputError, load_json
+from tracecanary.canonical import InputError, canonical_json, load_json
 from tracecanary.batching import _load_trace, run_batch
 from tracecanary.checker import check_trace
 from tracecanary.comparison import diff_traces
@@ -186,6 +186,11 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--format", choices=("json", "markdown"), default="json")
     review.add_argument("--output", type=_cli_path)
 
+    repair = study_commands.add_parser("repair", help="propose and replay minimum retention additions for one candidate")
+    repair.add_argument("recipe", type=_cli_path)
+    repair.add_argument("--candidate", required=True, help="local candidate name in the recipe")
+    repair.add_argument("--output", required=True, type=_cli_path, help="new recipe file for the verified proposal")
+
     fixture = commands.add_parser("fixture", help="write synthetic fixtures")
     fixture_commands = fixture.add_subparsers(dest="fixture_command", required=True, parser_class=_ArgumentParser)
     create = fixture_commands.add_parser("create", help="write the synthetic fixture bundle")
@@ -354,13 +359,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _rehearsal(args: Any) -> int:
     if args.study_action == "template":
-        rehearsal.write_template(args.output)
+        rehearsal.write_new_recipe(rehearsal.template(), args.output)
         return EXIT_PASS
     recipe = rehearsal.load_recipe(args.recipe)
     if args.study_action == "generate":
         rehearsal.generate(recipe, args.directory)
         return EXIT_PASS
     protect_inputs(args.output, [args.recipe])
+    if args.study_action == "repair":
+        proposal, receipt = rehearsal.repair(recipe, args.candidate)
+        rehearsal.write_new_recipe(proposal, args.output)
+        _emit(canonical_json(receipt), None)
+        return _status_exit(receipt["study_status"])
     packet = rehearsal.review(recipe)
     _emit(rehearsal.render_review(packet, args.format), args.output)
     return _status_exit(packet["status"])

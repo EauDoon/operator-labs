@@ -36,8 +36,8 @@ Both run locally with the Python standard library.
 | Define a fictional population by splitting the weights of named cases. | Author a finite population of synthetic records and named candidate retention plans. |
 | Move probability between outcomes and export a case to the original scenario evaluator. | Materialize deterministic OTLP fixtures and run them through the original coverage gate. |
 | Assign each route policy's choices across the full population. | Check expected passes and regressions against observed coverage and a minimum number of passing candidates. |
-| Compare weighted policy results and identify guardrail failures by case. | Export a value-free review with per-scope counts and fingerprints for replay. |
-| Model a switch limit by number of cases, with guardrail repairs first. | |
+| Compare weighted policy results and identify guardrail failures by case. | Repair a candidate with the smallest required additions per scope, then verify the proposed recipe with the same gate. |
+| Model a switch limit by number of cases, with guardrail repairs first. | Export a value-free review with per-scope counts and fingerprints for replay. |
 | Seal the inputs and plan in one packet and recompute it after handoff. | |
 
 Follow the worked [Corridor Lab study](packages/corridor-lab/README.md#weighted-policy-studies)

@@ -19,7 +19,8 @@ are now deprecated; see the deprecation note at the top of each.
 - Corridor Lab adds portable weighted studies, probability transfers, case-specific
   policies, weighted comparisons, switch budgets, and replayable decision packets.
 - TraceCanary adds synthetic rehearsal recipes, deterministic checker-ready fixtures,
-  expectation and portfolio gates, and value-free comparative review packets.
+  expectation and portfolio gates, replay-verified minimal repairs for a selected
+  candidate, and value-free comparative review packets.
 - Existing v1 data and entry points carry forward. Package READMEs cover migration
   and reproducible CLI examples. Both distributions use 2.0.0 in source.
 
