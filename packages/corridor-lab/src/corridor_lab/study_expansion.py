@@ -48,7 +48,12 @@ def _bounded_targets(floors, limits, bounds, costs):
 
 
 def expand(study, raw_capacity, raw_targets, shock=None):
-    model, original, limits, shocked = prepare(study, raw_capacity, shock)
+    return expand_prepared(study, raw_targets, prepare(study, raw_capacity, shock))
+
+
+def expand_prepared(study, raw_targets, prepared):
+    """Recompute the training decision from the validated study and capacity model."""
+    model, original, limits, shocked = prepared
     demand = original if shocked is None else shocked
     floors, bounds = _targets(raw_targets, demand, limits)
     baseline, _ = model.solve(demand, limits)
