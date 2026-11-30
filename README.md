@@ -26,6 +26,25 @@ python -m pip install ./packages/tracecanary
 The packages remain independent; there is no shared runtime or root Python
 distribution.
 
+## Reproducible research workflows
+
+The 2.0 command-line workflows take a study from authoring through independent review.
+Both run locally with the Python standard library.
+
+| Corridor Lab study | TraceCanary rehearsal |
+|---|---|
+| Define a fictional population by splitting the weights of named cases. | Author a finite population of synthetic records and named candidate retention plans. |
+| Move probability between outcomes and export a case to the original scenario evaluator. | Materialize deterministic OTLP fixtures and run them through the original coverage gate. |
+| Assign each route policy's choices across the full population. | Check expected passes and regressions against observed coverage and a minimum number of passing candidates. |
+| Compare weighted policy results and identify guardrail failures by case. | Repair a candidate with the smallest required additions per scope, then verify the proposed recipe with the same gate. |
+| Model a switch limit by number of cases, with guardrail repairs first. | Export a value-free review with per-scope counts and fingerprints for replay. |
+| Seal the inputs and plan in one packet and recompute it after handoff. | |
+
+Follow the worked [Corridor Lab study](packages/corridor-lab/README.md#weighted-policy-studies)
+or the [TraceCanary rehearsal](packages/tracecanary/README.md#author-and-replay-a-synthetic-retention-study).
+Existing v1 scenarios, contracts and saved projects continue to work. A study starts
+from an embedded scenario. A rehearsal starts from the packaged synthetic fixture.
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a

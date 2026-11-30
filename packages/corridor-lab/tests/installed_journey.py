@@ -62,7 +62,43 @@ def main():
         assert "refreshed" in run("project", "refresh", moved, "--input", "scenario")
         run("project", "validate", moved)
         check_saved_routes_journey(root, run)
+        check_study_journey(root, run)
     print("INSTALLED_CORRIDOR_JOURNEY_OK")
+
+
+def check_study_journey(root, run):
+    """Seal a fictional policy decision, move the packet and replay it after restart."""
+    author = root / "study author"
+    author.mkdir()
+    scenario = author / "scenario.json"
+    study = author / "study.json"
+    packet = author / "decision.json"
+    run("init", "--output", scenario)
+    run("study", "init", scenario, "--output", study)
+    comparison = json.loads(run("study", "compare", study))
+    assert set(comparison['policies']) == {'current', 'proposed'}
+    assert set(comparison['policies']['current']['cases']) == {'control', 'stress'}
+    policies = ("--current", "current", "--proposed", "proposed")
+    switch = json.loads(run("study", "switch", study, *policies, "--limit", "1"))
+    assert switch['limit'] == 1 and len(switch['selected_cases']) <= 1
+    assert set(switch['assignments']) == {'control', 'stress'}
+    run("study", "seal", study, *policies, "--limit", "1", "--output", packet)
+    transfer = root / "review copy.json"
+    packet.rename(transfer)
+    author.rename(root / "archived inputs")
+    fresh = run("study", "replay", transfer)
+    result = json.loads(fresh)
+    assert result['verified'] is True and result['plan'] == switch
+    assert fresh == run("study", "replay", transfer)
+    forged = root / 'altered decision.json'
+    changed = json.loads(transfer.read_bytes())
+    changed['plan']['weighted_objective'] = '0.000001'
+    forged.write_text(json.dumps(changed), encoding='utf-8')
+    run('study', 'replay', forged, expected=2)
+    broken = root / "truncated copy.json"
+    broken.write_bytes(transfer.read_bytes()[:32])
+    run("study", "replay", broken, expected=2)
+    assert run("study", "replay", transfer) == fresh
 
 
 def check_saved_routes_journey(root, run):

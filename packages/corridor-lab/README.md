@@ -54,6 +54,55 @@ or from `CORRIDOR_LAB_FORMAT`; otherwise JSON is the default. An explicit
 `--format` always wins. `CORRIDOR_LAB_FORMAT` only sets a report default:
 `project` subcommands that print no report ignore it.
 
+## Weighted policy studies
+
+A study models one fictional transaction and a population of cases with declared
+weights. Each policy assigns one route to every case. The input file embeds its
+baseline, so a study can be reopened in a different folder or reviewed offline.
+
+```text
+corridorlab init --output fictional.json
+corridorlab study init fictional.json --output study.json
+corridorlab study split study.json --case stress --new-case outage --weight 0.1 --output cohort.json
+corridorlab study transfer cohort.json --case outage --route fictional-gui-linked-instant --from on-time --to failed-recovered --mass 0.2 --output shocked.json
+corridorlab study assign shocked.json --policy proposed --case control --route fictional-gui-linked-instant --output design.json
+corridorlab study materialize design.json --case outage --output outage.json
+corridorlab evaluate outage.json
+corridorlab study compare design.json
+corridorlab study switch design.json --current current --proposed proposed --limit 1
+corridorlab study seal design.json --current current --proposed proposed --limit 1 --output decision.json
+corridorlab study replay decision.json
+```
+
+The starter makes two equally weighted copies of your embedded scenario. The
+current policy uses its first route and the proposed policy its last. Splitting
+a case preserves its assignments and total population weight. Transfers apply
+in declared order and keep every outcome's probability positive. To add another
+policy, copy a complete assignment map under a new name in the study JSON.
+All authoring and packet commands write to a new file. An existing file at the
+destination causes exit 2 and leaves earlier revisions available for recovery.
+
+Comparison applies the model before display rounding. A policy must meet every
+case's guardrails to enter the ranking. Each row shows its route, unrounded
+objective, weight, weighted contribution and any failed guardrails. A switch
+budget counts cases regardless of weight. The model first switches cases where
+the proposed route repairs a failure, ordered by weighted objective improvement.
+It spends remaining slots on positive gains between eligible routes. Equal
+gains use case ID order. The signed change is the new objective minus the current
+one, so a negative change improves a cost-minimizing objective.
+
+A packet carries the authored design, a switch plan, and SHA-256 fingerprints of
+the design and full comparison. Replay recomputes all three using the local
+model. Fingerprints support reproducibility. Authorship requires a separate
+trusted record. These results describe a declared synthetic population.
+
+**Migration.** Existing v1 files and projects retain their entry points. Use
+`study init` with an embedded v1 scenario containing an objective and guardrails.
+For a scenario using external route files, first embed those route definitions
+under `routes`. Export any study case with `study materialize` to run an existing
+v1 analysis. Study limits are 32 cases, 24 policies, 16 transfers per case and
+8,192 case/outcome evaluations. Study and decision files are limited to 1 MB.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`
