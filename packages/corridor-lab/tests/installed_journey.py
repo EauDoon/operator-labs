@@ -137,6 +137,49 @@ def check_capacity_journey(root, run, study):
     run("study", "allocate", study, "--capacity", request, "--output", output, expected=2)
     assert output.read_bytes() == result_bytes
 
+    check_expansion_journey(root, run, study, request, first, second)
+
+
+def check_expansion_journey(root, run, study, request, flexible_route, restricted_route):
+    """An idle slot on the flexible route cannot meet the restricted case's floor."""
+    packet = root / "expansion inputs"
+    packet.mkdir()
+    (packet / "study.json").write_bytes(study.read_bytes())
+    (packet / "capacity.json").write_bytes(request.read_bytes())
+    routes = json.loads(request.read_bytes())["route_capacity"]
+    targets = {"version": "corridor-lab.service-targets/v1", "minimum_service": {"control": 1, "stress": 4},
+               "max_additional": {route: 2 if route in (flexible_route, restricted_route) else 0
+                                  for route in routes}}
+    (packet / "targets.json").write_text(json.dumps(targets), encoding="utf-8")
+    shock = {"version": "corridor-lab.demand-shock/v1", "demand": {"control": 1, "stress": 4}}
+    (packet / "shock.json").write_text(json.dumps(shock), encoding="utf-8")
+
+    def expand(directory, *action, expected=0):
+        return run("study", "expand", directory / "study.json", "--capacity", directory / "capacity.json",
+                   "--shock", directory / "shock.json", "--targets", directory / "targets.json",
+                   *action, expected=expected)
+
+    expand(packet, "--output", packet / "feasible.json")
+    receipt = json.loads((packet / "feasible.json").read_bytes())
+    assert receipt["status"] == "feasible" and receipt["minimum_additional_slots"] == 2
+    assert receipt["added_by_route"] == {route: 2 if route == restricted_route else 0 for route in routes}
+    assert {case: row["served"] for case, row in receipt["with_expansion"]["cases"].items()} == shock["demand"]
+
+    moved = root / "independent review"
+    packet.rename(moved)
+    assert json.loads(expand(moved, "--verify", moved / "feasible.json"))["verified"] is True
+    # Extra slots still exist on the flexible route, but one extra on the
+    # restricted route cannot serve all four members of the restricted case.
+    targets["max_additional"][restricted_route] = 1
+    (moved / "targets.json").write_text(json.dumps(targets), encoding="utf-8")
+    expand(moved, "--verify", moved / "feasible.json", expected=2)
+    expand(moved, "--output", moved / "infeasible.json", expected=1)
+    short = json.loads((moved / "infeasible.json").read_bytes())
+    assert short["status"] == "infeasible" and short["minimum_additional_slots"] is None
+    assert short["max_target_service"] == 4 and short["target_total"] == 5
+    assert short["with_expansion"] is None
+    assert json.loads(expand(moved, "--verify", moved / "infeasible.json"))["verified"] is True
+
 
 def check_holdout_journey(root, run, packet, frozen_plan):
     """An independently authored scenario can overturn an otherwise valid decision."""
