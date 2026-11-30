@@ -255,6 +255,24 @@ def require_integer(value: Any, path: str, *, minimum: int, maximum: int) -> int
     return integer
 
 
+def _resolved_report_path(path: Path) -> Path:
+    try:
+        try:
+            return path.resolve(strict=True)
+        except FileNotFoundError:
+            resolved = path.resolve()
+            # A not-yet-created prefix followed by ".." can hide a cycle
+            # from strict resolution. Newer Python releases may return the
+            # cyclic target from non-strict resolution, so inspect it too.
+            try:
+                resolved.stat()
+            except FileNotFoundError:
+                pass
+            return resolved
+    except (OSError, RuntimeError):
+        raise InputError("report path cannot be resolved") from None
+
+
 def protect_report_output(
     target: str | Path,
     inputs: Sequence[Path],
@@ -262,16 +280,16 @@ def protect_report_output(
 ) -> Path:
     """Reject report destinations that would replace or nest inside inputs."""
     output = Path(target)
-    resolved = output.resolve()
+    resolved = _resolved_report_path(output)
     for source in inputs:
         source_path = Path(source)
-        if resolved == source_path.resolve() or (
+        if resolved == _resolved_report_path(source_path) or (
             output.exists() and source_path.exists() and os.path.samefile(output, source_path)
         ):
             raise InputError("report output must not replace an input")
     for directory in scanned_dirs:
         directory_path = Path(directory)
-        if resolved.is_relative_to(directory_path.resolve()):
+        if resolved.is_relative_to(_resolved_report_path(directory_path)):
             raise InputError("report output must be outside input directories")
     return output
 

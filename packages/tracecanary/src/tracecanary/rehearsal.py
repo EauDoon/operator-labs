@@ -55,7 +55,10 @@ def _integer(value, low, high, field):
 
 
 def load_recipe(path: Path) -> dict:
-    recipe = load_json(path, max_bytes=16_384, max_depth=8)
+    return validate_recipe(load_json(path, max_bytes=16_384, max_depth=8))
+
+
+def validate_recipe(recipe: dict) -> dict:
     if not isinstance(recipe, dict) or set(recipe) != set(template()):
         raise InputError("recipe must contain version, population, minimum_ratio, minimum_passing and candidates")
     if recipe["version"] != RECIPE_VERSION:
