@@ -277,3 +277,26 @@ Inside a project, `corridorlab project add-variant DIR --variant tight --changes
 After installation, `corridorlab init --output fictional.json` creates a complete, deterministic synthetic scenario with two embedded routes. It refuses an existing file and requires an existing parent directory. Then run `corridorlab evaluate fictional.json`, `corridorlab transaction-sweep fictional.json --parameter volume_per_period --values 10,100,1000`, or open the file in the GUI. This starter does not fetch data or require repository fixtures.
 
 Report output paths cannot replace a scenario, baseline, or route input, including aliases. Reports from route-folder comparison or batch evaluation must be written outside the corresponding input directory so subsequent runs cannot ingest their own outputs.
+
+### Distribution diagnostics
+
+Run `corridorlab COMMAND examples/fictional-corridor/embedded-scenario.json`.
+All ten reports support JSON, CSV, Markdown and optional evidence files.
+
+| Command | Question answered |
+| --- | --- |
+| `delivery-latency` | Among deliveries, what is the mean and requested latency quantile? |
+| `failure-latency` | Among failures, when is failure recognized? |
+| `recovery-lag` | Once a failure is recognized, how long does its declared recovery take? |
+| `loss-tail` | What is the average unreturned principal in the worst probability mass? |
+| `delay-tail` | How long do the slowest final resolutions average? |
+| `resolution-spread` | How variable is resolution time across all states? |
+| `deadline-states` | How much probability is delivered, resolved in failure, in recovery, or unknown at cutoff? |
+| `overrun` | How much delay beyond cutoff comes from success versus failure? |
+| `recovery-cash` | How much expected sender-currency recovery arrives by cutoff versus afterward? |
+| `loss-attribution` | Which states contribute the most to expected principal loss? |
+
+For the first three add `--probability 0.95` for a conditional 95th percentile.
+For either tail command use e.g. `--probability 0.05` for the worst 5%, not 95%.
+The calculation takes only the needed fraction of a state at the boundary.
+A missing conditional population is null, not zero. These are model diagnostics, not live estimates.

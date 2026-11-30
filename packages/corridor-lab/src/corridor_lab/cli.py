@@ -31,6 +31,7 @@ from .canonical import (
     require_identifier,
 )
 from .batching import run_scenario_batch as _batch
+from .route_risk import QUANTILES, TAILS, VIEWS, risk_report
 from .comparison import compare_routes, evaluate_scenario, pareto_frontier
 from .model import evaluate_route
 from .projects import (
@@ -213,6 +214,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    for name, description in VIEWS.items():
+        risk = commands.add_parser(name, help=description)
+        _add_scenario_argument(risk)
+        if name in QUANTILES | TAILS:
+            risk.add_argument("--probability", required=True,
+                              help="conditional quantile or worst tail mass, greater than 0 and at most 1")
+        _add_output_options(risk)
     starter = commands.add_parser("init", help="create a fictional scenario at a new file path")
     starter.add_argument("--output", required=True, help="new scenario JSON file, never overwritten")
     validate = commands.add_parser("validate", help="validate a synthetic scenario contract")
@@ -785,8 +793,8 @@ def _protect_report_inputs(
         inputs, scanned = _declared_inputs(args)
     output = getattr(args, "output", None)
     evidence = getattr(args, "evidence", None)
-    output_path = Path(_require_cli_text(output, "--output")) if output else None
-    evidence_path = Path(_require_cli_text(evidence, "--evidence")) if evidence else None
+    output_path = Path(_require_cli_text(output, "--output")) if output is not None else None
+    evidence_path = Path(_require_cli_text(evidence, "--evidence")) if evidence is not None else None
     if output_path is not None:
         protect_report_output(output_path, inputs + ([evidence_path] if evidence_path else []), scanned)
     if evidence_path is not None:
@@ -861,7 +869,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         scenario = load_scenario(_require_cli_text(args.scenario, "scenario"))
         report: dict[str, object]
-        if args.command == "cost-ledger":
+        if args.command in VIEWS:
+            report = risk_report(scenario, args.command, getattr(args, "probability", None))
+        elif args.command == "cost-ledger":
             report = cost_ledger(scenario)
         elif args.command == "deadline-target":
             report = deadline_target(scenario, args.probability)
