@@ -1,0 +1,72 @@
+"""Command-line workflow for standalone fictional policy studies."""
+
+import sys
+
+from .canonical import MAX_INPUT_BYTES, atomic_write_text, canonical_dumps, load_json
+from .study import load_design, materialize, revise, starter
+from .study_decisions import compare, replay, seal, switches
+
+
+def add_commands(commands):
+    cmd = commands.add_parser("study", help="author and replay a fictional route-policy study")
+    actions = cmd.add_subparsers(dest="action", required=True)
+    specifications = {
+        "init": "start a weighted study from an embedded scenario",
+        "split": "split a case's population, inheriting policies and assumptions",
+        "transfer": "move probability between two declared outcomes in one case",
+        "assign": "revise one policy's route choice in a case",
+        "materialize": "export a study case as a standalone v1 scenario",
+        "compare": "compare weighted policies and expose rejected cases",
+        "switch": "model a bounded number of policy changes",
+        "seal": "create an independently replayable decision packet",
+        "replay": "recompute a decision from its self-contained packet",
+    }
+    for name, help_text in specifications.items():
+        sub = actions.add_parser(name, help=help_text)
+        sub.add_argument("input", help="input JSON file")
+        if name in {"split", "transfer", "assign", "materialize"}:
+            sub.add_argument("--case", required=True)
+        if name == "split":
+            sub.add_argument("--new-case", required=True)
+            sub.add_argument("--weight", required=True)
+        if name == "transfer":
+            sub.add_argument("--from", dest="source", required=True)
+            sub.add_argument("--to", dest="target", required=True)
+            sub.add_argument("--mass", required=True)
+        if name in {"transfer", "assign"}:
+            sub.add_argument("--route", required=True)
+        if name == "assign":
+            sub.add_argument("--policy", required=True)
+        if name in {"switch", "seal"}:
+            sub.add_argument("--current", required=True)
+            sub.add_argument("--proposed", required=True)
+            sub.add_argument("--limit", required=True, type=int)
+        if name in {"init", "split", "transfer", "assign", "materialize", "seal"}:
+            sub.add_argument("--output", required=True, help="new JSON file")
+
+
+def run(args):
+    raw = load_json(args.input)
+    if args.action == "init":
+        result = load_design(starter(raw)).document
+    elif args.action == "replay":
+        result = replay(raw)
+    else:
+        study = load_design(raw)
+        if args.action in {"split", "transfer", "assign"}:
+            result = revise(study, args)
+        elif args.action == "materialize":
+            result = materialize(study, args.case)
+        elif args.action == "compare":
+            result = compare(study)
+        elif args.action == "switch":
+            result = switches(compare(study), args.current, args.proposed, args.limit)
+        else:
+            result = seal(study, args.current, args.proposed, args.limit)
+    text = canonical_dumps(result)
+    if getattr(args, "output", None) is not None:
+        atomic_write_text(args.output, text, max_bytes=MAX_INPUT_BYTES, replace=False)
+        sys.stdout.write("created\n")
+    else:
+        sys.stdout.write(text)
+    return 0

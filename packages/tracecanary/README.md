@@ -97,6 +97,23 @@ tracecanary fixture create --output example
 
 It refuses a non-empty output directory. From a fresh checkout, set `PYTHONPATH=src` before using `python -m tracecanary fixture create --output example`. All generated values are fictional.
 
+## Author and replay a synthetic retention study
+
+Use a rehearsal to check whether a declared monitoring threshold distinguishes a healthy export from a deliberate retention regression. The entire input is an editable recipe. Start with the two-arm example and generate its fixtures in a fresh directory.
+
+```text
+tracecanary rehearsal template --output case.json
+tracecanary rehearsal generate case.json --directory replay
+tracecanary rehearsal review case.json --format markdown --output review.md
+tracecanary coverage-gate --contract replay/contract.json --input replay/candidate-0002.json --minimum-ratio 0.75 --format json
+```
+
+The template declares four fictional entities in each of the resource, span and event scopes. Each candidate specifies a local name, an expected verdict and the number of entities that retain their required field in each scope. For example, `"retain": {"event": 2}` keeps the event field in the first two of the four events. Omitted scopes keep every field. Edit the recipe to vary those counts, the exact decimal minimum ratio or the minimum number of passing candidates. Recipes accept 1–32 entities per scope and 1–16 distinct candidates. The fixed fixture and contract come from the package. The recipe accepts no trace inputs, collector addresses or arbitrary transformations.
+
+The example expects the control to pass and the second candidate to fail with 2/4 event coverage. The independent coverage gate on candidate 2 exits 1. The rehearsal exits 0 because both expectations match and one passing candidate meets the floor. A mismatch or a missed floor exits 1. Invalid input or an unresolved result exits 2. Coverage uses the existing checker, including required-field presence even at a ratio of zero.
+
+Review recomputes the fixtures from the recipe. JSON and Markdown packets use candidate ordinals in recipe order, record expected and observed outcomes, field denominators, finding codes and SHA-256 digests, and omit local names, paths, trace values and canaries. Generation writes its canonical recipe, pinned contract, baseline and numbered synthetic OTLP files together. A copied canonical recipe can regenerate the same bytes with the same generator version. Match the fingerprints in the packet against the generated files when handing a case to another reviewer. An existing fixture directory is refused. If the process is terminated during publication and leaves an empty reservation, replay the saved recipe to a fresh directory. Keep `contract.json` with the replay inputs since it contains the synthetic canary configuration.
+
 ## Saved local projects
 
 `tracecanary project create --directory investigation --project-id fictional-campaign --contract contract.json [--input export.json] [--baseline before.json] [--candidate after.json] [--batch-dir exports --batch-recursive --batch-include-paths --batch-minimum-ratio 0.95] [--minimum-ratio 0.95] [--population-scope span --population-minimum 1]` saves a self-contained, portable project: the validated `tracecanary.project/v1` manifest plus explicitly copied synthetic inputs. Relative paths resolve against the project directory, and each input (including the batch directory) records a SHA-256 fingerprint, so `project validate` and `project open` explain missing or modified inputs instead of accepting them silently. Saved settings are separate from result evidence; the desktop **Open Project...** applies them to the selectors only, and reports still require an explicit save. It fills each threshold entry with the saved value and leaves it blank when the project saved none, so **Run Campaign** gates exactly what `campaign run PROJECT` gates, including the saved batch per-file threshold while the batch selector still names the project's batch directory.
