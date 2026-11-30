@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from support import run_cli, snapshot
@@ -191,3 +192,23 @@ class VerifyRehearsalTests(unittest.TestCase):
         self.assertEqual(len(files), 19)
         self.assertLess(max(p.stat().st_size for p in files), rehearsal_verify.MAX_BYTES)
         self.assertEqual(len(self.verify(0)["artifacts"]), 19)
+
+    def test_descriptor_and_path_snapshots_may_use_different_ctime_and_mode_bits(self):
+        fstat = os.fstat
+
+        def snapshot(fd, *, id_delta=0, time_delta=0):
+            info = fstat(fd)
+            return SimpleNamespace(
+                st_dev=info.st_dev, st_ino=info.st_ino + id_delta, st_nlink=info.st_nlink,
+                st_mode=info.st_mode ^ 0o111, st_size=info.st_size,
+                st_mtime_ns=info.st_mtime_ns, st_ctime_ns=info.st_ctime_ns + 100 + time_delta,
+                st_file_attributes=getattr(info, "st_file_attributes", 0),
+            )
+
+        with patch.object(rehearsal_verify.os, "fstat", side_effect=snapshot):
+            self.verify(0)
+        with patch.object(rehearsal_verify.os, "fstat", side_effect=lambda fd: snapshot(fd, id_delta=1)):
+            self.assertEqual(run_cli("rehearsal", "verify", self.reference, self.tree)[0], 2)
+        changes = iter((0, 1))
+        with patch.object(rehearsal_verify.os, "fstat", side_effect=lambda fd: snapshot(fd, time_delta=next(changes))):
+            self.assertEqual(run_cli("rehearsal", "verify", self.reference, self.tree)[0], 2)
