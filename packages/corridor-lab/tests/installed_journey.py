@@ -168,6 +168,7 @@ def check_expansion_journey(root, run, study, request, flexible_route, restricte
     moved = root / "independent review"
     packet.rename(moved)
     assert json.loads(expand(moved, "--verify", moved / "feasible.json"))["verified"] is True
+    check_fixed_expansion(moved, run, flexible_route, restricted_route)
     # Extra slots still exist on the flexible route, but one extra on the
     # restricted route cannot serve all four members of the restricted case.
     targets["max_additional"][restricted_route] = 1
@@ -179,6 +180,56 @@ def check_expansion_journey(root, run, study, request, flexible_route, restricte
     assert short["max_target_service"] == 4 and short["target_total"] == 5
     assert short["with_expansion"] is None
     assert json.loads(expand(moved, "--verify", moved / "infeasible.json"))["verified"] is True
+
+
+def check_fixed_expansion(root, run, flexible_route, restricted_route):
+    """A held-out closure removes purchased slots without permitting a new purchase."""
+    def stress(holdout, expected):
+        path = root / "held-out period.json"
+        path.write_text(json.dumps(holdout), encoding="utf-8")
+        return json.loads(run("study", "stress-expansion", root / "study.json",
+                              "--capacity", root / "capacity.json", "--targets", root / "targets.json",
+                              "--shock", root / "shock.json", "--receipt", root / "feasible.json",
+                              "--holdout", path, expected=expected))
+
+    originals = {name: (root / name).read_bytes() for name in
+                 ("study.json", "capacity.json", "targets.json", "shock.json", "feasible.json")}
+    fixed = json.loads(originals["feasible.json"])["added_by_route"]
+    period = {"version": "corridor-lab.expansion-holdout/v1",
+              "demand": {"control": 1, "stress": 4},
+              "minimum_service": {"control": 1, "stress": 4}, "unavailable_routes": []}
+    open_routes = stress(period, 0)
+    assert open_routes["added_by_route"] == fixed
+    assert open_routes["with_expansion"]["target_served"] == 5
+    assert open_routes["baseline"]["target_served"] == 3
+
+    period["demand"] = {"control": 4, "stress": 0}
+    period["minimum_service"] = dict(period["demand"])
+    period["unavailable_routes"] = [restricted_route]
+    closed = stress(period, 1)
+    assert closed["status"] == "shortfall" and closed["added_by_route"] == fixed
+    held = closed["with_expansion"]
+    assert (held["target_served"], held["target_total"]) == (2, 4)
+    routes = held["allocation"]["routes"]
+    assert routes[restricted_route]["capacity"] == 0 and routes[flexible_route]["capacity"] == 2
+    assert held["target_shortfalls"]["control"] == 2
+
+    # A new purchase on the surviving route would work. That purchase is a different decision.
+    capacity = json.loads(originals["capacity.json"])
+    capacity["demand"] = period["demand"]
+    capacity["route_capacity"][restricted_route] = 0
+    for case in capacity["allowed_routes"]:
+        capacity["allowed_routes"][case] = [r for r in capacity["allowed_routes"][case] if r != restricted_route]
+    targets = json.loads(originals["targets.json"])
+    targets["minimum_service"] = period["minimum_service"]
+    targets["max_additional"][restricted_route] = 0
+    alternate = root / "different purchase.json"
+    bounds = root / "different targets.json"
+    alternate.write_text(json.dumps(capacity), encoding="utf-8")
+    bounds.write_text(json.dumps(targets), encoding="utf-8")
+    replanned = json.loads(run("study", "expand", root / "study.json", "--capacity", alternate, "--targets", bounds))
+    assert replanned["minimum_additional_slots"] == 2 and replanned["added_by_route"][flexible_route] == 2
+    assert all((root / name).read_bytes() == saved for name, saved in originals.items())
 
 
 def check_holdout_journey(root, run, packet, frozen_plan):
