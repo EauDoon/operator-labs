@@ -45,6 +45,15 @@ or the [TraceCanary rehearsal](packages/tracecanary/README.md#author-and-replay-
 Existing v1 scenarios, contracts and saved projects continue to work. A study starts
 from an embedded scenario. A rehearsal starts from the packaged synthetic fixture.
 
+### Validate a later study
+
+Corridor Lab 2.1 can apply the route choices in a sealed decision to a separately
+authored cohort. The holdout report compares those fixed choices with the frozen
+incumbent under the new assumptions and explains guardrail failures or a reversal
+in the weighted objective. TraceCanary 2.1 matches candidates across two recipes
+and compares their field retention rates even when candidate order or population
+changes. Either CLI can return a failing gate to a local test runner.
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a

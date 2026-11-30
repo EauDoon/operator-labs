@@ -7,14 +7,26 @@ from .canonical import InputError
 
 MAX_REPORT_BYTES = 32 * 1024 * 1024
 
+def _resolved(path: Path) -> Path:
+    # Strict resolution distinguishes loops from destinations not yet created,
+    # including on Python versions where non-strict resolution ignores ELOOP.
+    try:
+        try:
+            return path.resolve(strict=True)
+        except FileNotFoundError:
+            return path.resolve()
+    except (RuntimeError, OSError) as exc:
+        raise InputError("report path cannot be resolved") from exc
+
+
 def protect_inputs(output: Path | None, inputs: list[Path], input_dir: Path | None = None) -> None:
     if output is None:
         return
-    target = output.resolve()
+    target = _resolved(output)
     for source in inputs:
-        if target == source.resolve() or (output.exists() and source.exists() and os.path.samefile(output, source)):
+        if target == _resolved(source) or (output.exists() and source.exists() and os.path.samefile(output, source)):
             raise InputError("report output must not replace an input file")
-    if input_dir is not None and target.is_relative_to(input_dir.resolve()):
+    if input_dir is not None and target.is_relative_to(_resolved(input_dir)):
         raise InputError("report output must be outside the input directory")
 
 def write_report(path: Path, text: str) -> None:

@@ -142,6 +142,27 @@ def check_rehearsal_journey(root, run, protected):
     preserved = fixed.read_bytes()
     run('rehearsal', 'repair', moved, '--candidate', 'partial-events', '--output', fixed, expected=2)
     assert fixed.read_bytes() == preserved
+
+    # Compare the same arms after reversing their order in a second recipe.
+    candidate["candidates"].reverse()
+    reordered = root / "reordered repaired recipe.json"
+    reordered.write_text(json.dumps(candidate), encoding="utf-8")
+    improvement = json.loads(run("rehearsal", "compare", moved, reordered, "--fail-on-loss"))
+    assert improvement["retention_gate"] == "pass" and improvement["decreased_field_rates"] == 0
+    repaired_arm = next(pair for pair in improvement["matched"] if pair["before"]["ordinal"] == 2)
+    assert repaired_arm["after"]["ordinal"] == 1 and repaired_arm["rate_deltas"]["event"] == "1/4"
+    regression = json.loads(run("rehearsal", "compare", reordered, moved, "--fail-on-loss", expected=1))
+    assert regression["retention_gate"] == "regression" and regression["decreased_field_rates"] == 1
+    private_report = root / "change review.md"
+    run("rehearsal", "compare", moved, reordered, "--format", "markdown", "--output", private_report)
+    handoff_text = private_report.read_text(encoding="utf-8")
+    assert "partial-events" not in handoff_text and all(v not in handoff_text for v in protected)
+    for index, arm in enumerate(candidate["candidates"]):
+        arm["name"] = f"different-{index}"
+    disjoint = root / "different candidates.json"
+    disjoint.write_text(json.dumps(candidate), encoding="utf-8")
+    run("rehearsal", "compare", moved, disjoint, expected=2)
+    assert moved.read_bytes() == originals and fixed.read_bytes() == preserved
     recipe_data['candidates'][1]['expect'] = 'pass'
     mismatch = root / 'mismatched expectation.json'
     mismatch.write_text(json.dumps(recipe_data), encoding='utf-8')
