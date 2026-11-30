@@ -214,6 +214,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    from .study_cli import add_commands
+    add_commands(commands)
+
     for name, description in VIEWS.items():
         risk = commands.add_parser(name, help=description)
         _add_scenario_argument(risk)
@@ -824,6 +827,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "study":
+            from .study_cli import run
+            return run(args)
         if args.command == "init":
             from .starter import write_starter
             write_starter(Path(_require_cli_text(args.output, "--output")))

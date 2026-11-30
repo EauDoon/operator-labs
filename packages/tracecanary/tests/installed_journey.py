@@ -104,7 +104,55 @@ def main():
         refreshed = run("project", "refresh", root / "moved-0", "--input", "baseline", "--input", "candidate")
         assert "baseline: inputs/safe-export.json refreshed" in refreshed, refreshed
         run("project", "validate", root / "moved-0")
+        check_rehearsal_journey(root, run, protected)
     print("INSTALLED_TRACECANARY_JOURNEY_OK")
+
+
+def check_rehearsal_journey(root, run, protected):
+    """Independently regenerate a rehearsal and carry its value-free review to disk."""
+    recipe = root / "starter recipe.json"
+    run("rehearsal", "template", "--output", recipe)
+    first = root / "first generation"
+    second = root / "second generation"
+    run("rehearsal", "generate", recipe, "--directory", first)
+    moved = root / "copied recipe.json"
+    recipe.rename(moved)
+    run("rehearsal", "generate", moved, "--directory", second)
+
+    def material(directory):
+        return {path.relative_to(directory): path.read_bytes()
+                for path in directory.rglob("*") if path.is_file()}
+
+    generated = material(first)
+    assert generated and generated == material(second)
+    report = json.loads(run("rehearsal", "review", moved, "--format", "json"))
+    assert report['status'] == 'pass' and report['matched_expectations'] == 2
+    assert [row['observed'] for row in report['candidates']] == ['pass', 'regression']
+    originals = moved.read_bytes()
+    recipe_data = json.loads(originals)
+    fixed = root / 'repaired recipe.json'
+    run('rehearsal', 'repair', moved, '--candidate', 'partial-events', '--output', fixed)
+    assert moved.read_bytes() == originals
+    candidate = json.loads(fixed.read_bytes())
+    assert candidate['candidates'][0] == recipe_data['candidates'][0]
+    assert candidate['candidates'][1]['retain']['event'] == 3
+    assert candidate['candidates'][1]['expect'] == 'pass'
+    observed = json.loads(run('rehearsal', 'review', fixed, '--format', 'json'))
+    assert observed['passing_candidates'] == 2 and observed['status'] == 'pass'
+    preserved = fixed.read_bytes()
+    run('rehearsal', 'repair', moved, '--candidate', 'partial-events', '--output', fixed, expected=2)
+    assert fixed.read_bytes() == preserved
+    recipe_data['candidates'][1]['expect'] = 'pass'
+    mismatch = root / 'mismatched expectation.json'
+    mismatch.write_text(json.dumps(recipe_data), encoding='utf-8')
+    rejected = json.loads(run('rehearsal', 'review', mismatch, '--format', 'json', expected=1))
+    assert rejected['status'] == 'regression' and rejected['matched_expectations'] == 1
+    handoff = root / "review.md"
+    run("rehearsal", "review", moved, "--format", "markdown", "--output", handoff)
+    review = handoff.read_text(encoding="utf-8")
+    assert review.strip() and all(value not in review for value in protected)
+    run("rehearsal", "generate", moved, "--directory", first, expected=2)
+    assert material(first) == generated
 
 
 if __name__ == "__main__":
