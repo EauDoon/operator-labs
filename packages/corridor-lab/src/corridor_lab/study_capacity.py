@@ -123,6 +123,11 @@ class AllocationModel:
         }, objective
 
 
+def check_work_budget(size, lanes):
+    if size > MAX_UNITS or size * sum(map(len, lanes.values())) > MAX_UNIT_LANES:
+        raise InputError("transaction count or transaction/lane work budget exceeded")
+
+
 def prepare(study, raw, shock=None):
     demand, limits, lanes = _read_plan(study, raw)
     shocked = None
@@ -132,8 +137,7 @@ def prepare(study, raw, shock=None):
             raise InputError("unsupported demand shock version")
         shocked = _counts(item["demand"], study.cases, "shock demand")
     size = max(sum(demand.values()), sum(shocked.values()) if shocked is not None else 0)
-    if size > MAX_UNITS or size * sum(map(len, lanes.values())) > MAX_UNIT_LANES:
-        raise InputError("transaction count or transaction/lane work budget exceeded")
+    check_work_budget(size, lanes)
     values, exponent, rejected = _unit_values(study, lanes)
     first = next(iter(study.cases.values()))
     maximize = first.objective.metric == "maximize_expected_recipient_amount"

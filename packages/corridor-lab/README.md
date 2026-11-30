@@ -271,6 +271,63 @@ infeasibility, and 2 for changed inputs or a changed receipt. The receipt binds
 the original study, capacity plan, targets and optional shock by their normalized
 content. Its fingerprints support reproducibility and do not authenticate authorship.
 
+### Stress-test a fixed expansion
+
+Once a planner has chosen the routes to expand, test those exact slots against
+another fictional period. The acceptance case uses the original study, capacity
+plan, training shock, targets and verified receipt from the example above.
+A held-out period reverses the demand mix and declares new service commitments.
+With one slot on each exclusive route and a previously committed extra slot on
+linked-instant, promises of one control and two stress transactions must miss
+one stress transaction. Replanning could put a slot on tokenized-deposit and
+serve all three. Reporting that result for the original investment would
+invalidate the assessment. If linked-instant closes for the period, neither
+its original slot nor its expansion can serve a transaction.
+
+Save the held-out period as `later.json`. Include every original case in
+both count maps and list each closed route once.
+
+```json
+{
+  "version": "corridor-lab.expansion-holdout/v1",
+  "demand": {"control": 1, "stress": 2},
+  "minimum_service": {"control": 1, "stress": 2},
+  "unavailable_routes": []
+}
+```
+
+```text
+corridorlab study stress-expansion study.json --capacity exclusive.json --targets targets.json --shock surge.json --receipt expansion.json --holdout later.json --output later-report.json
+```
+
+This command returns 1 and saves the completed shortfall report. Both
+`baseline.target_served` and `with_expansion.target_served` are 2 of 3.
+The fixed linked-instant addition has zero incremental benefit in this period.
+The extra linked-instant slot remains idle while one stress transaction is
+unserved. To test the outage, add `"fictional-gui-linked-instant"` to
+`unavailable_routes` in a new file and rerun against the same receipt. Only
+one of three commitments can then be served.
+
+The command recomputes the training receipt from the original study, capacity,
+targets and optional training shock. It accepts a feasible receipt, including a
+zero-addition decision. The two arms share the held-out demand, minimums,
+closures, original eligibility rules and economics. Each open route keeps its
+original capacity in the baseline arm and gains exactly its previously
+recommended slots in the expansion arm. Closed routes have zero capacity in
+both. Assignments may change. Each arm serves as many commitments and
+transactions as possible, using the study objective to break ties. A per-case
+shortfall is one optimal assignment's outcome. Equally good assignments can
+leave a different case short.
+
+Exit 0 means every held-out minimum was met with the fixed decision. Additional
+uncommitted demand can still be unserved. Exit 1 records an unmet commitment.
+Exit 2 identifies invalid inputs, a stale or infeasible training receipt, or
+an unwritable output. Supply a new destination for each report. Moving all
+inputs together and rerunning produces the same report. Each report records
+the verified training receipt and normalized holdout fingerprints. The period
+is operator-authored, with whole-route outages for one period and the same
+study cases and route economics as training.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`
