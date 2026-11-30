@@ -49,12 +49,20 @@ def _inventory(directory):
 
 def _read(directory, name, info, limit=MAX_BYTES):
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    with os.fdopen(os.open(directory / name, flags), "rb") as stream:
+    path = directory / name
+    with os.fdopen(os.open(path, flags), "rb") as stream:
         current = os.fstat(stream.fileno())
-        if not _ordinary(current) or _signature(current) != _signature(info) or current.st_size > limit:
+        # On Windows, pathname stat and fstat can encode ctime differently.
+        # Match file identity across sources; compare snapshots within each.
+        if (not _ordinary(current) or not os.path.samestat(current, info)
+                or current.st_size != info.st_size or current.st_size > limit
+                or current.st_mtime_ns != info.st_mtime_ns):
             raise InputError("artifact cannot be verified")
+        if _signature(path.lstat()) != _signature(info):
+            raise InputError("artifact changed during verification")
         data = stream.read(limit + 1)
-        if len(data) != current.st_size or _signature(os.fstat(stream.fileno())) != _signature(current):
+        if (len(data) != current.st_size or _signature(os.fstat(stream.fileno())) != _signature(current)
+                or _signature(path.lstat()) != _signature(info)):
             raise InputError("artifact changed during verification")
     return data
 
