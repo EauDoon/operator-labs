@@ -1,5 +1,6 @@
 """Allocate a finite synthetic transaction count against shared route capacities."""
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 from .allocation_flow import allocate_units
@@ -83,36 +84,46 @@ def _money(units, exponent):
     return decimal_text(Decimal(f"{units}e{exponent}"))
 
 
-def _solve(demand, limits, lanes, costs, values, exponent, rejected):
-    amount = sum(demand.values())
-    flow = allocate_units(demand, limits, costs)
-    cases, used = {}, dict.fromkeys(limits, 0)
-    objective = 0
-    for name, requested in demand.items():
-        allocation = {}
-        for route in lanes[name]:
-            units = flow.get((name, route), 0)
-            if units:
-                allocation[route] = units
-                used[route] += units
-                objective += units * values[name, route]
-        served = sum(allocation.values())
-        reason = None
-        if served < requested:
-            reason = ("capacity_limited" if any((name, r) in costs for r in lanes[name]) else "no_eligible_route")
-        cases[name] = {"demand": requested, "served": served, "unserved": requested - served,
-                       "allocation": allocation, "reason": reason, "rejected_routes": rejected[name]}
-    served = sum(used.values())
-    return {
-        "status": "served" if served == amount else "shortfall",
-        "demand": amount, "served": served, "unserved": amount - served, "objective_total": _money(objective, exponent),
-        "cases": cases, "routes": {
-            r: {"capacity": limit, "used": used[r], "remaining": limit - used[r]} for r, limit in limits.items()
-        },
-    }, objective
+@dataclass
+class AllocationModel:
+    lanes: dict
+    costs: dict
+    values: dict
+    exponent: int
+    rejected: dict
+    objective: str
+    currency: str
+
+    def solve(self, demand, limits, *, minimum=None):
+        amount = sum(demand.values())
+        flow = allocate_units(demand, limits, self.costs, minimum=minimum)
+        cases, used = {}, dict.fromkeys(limits, 0)
+        objective = 0
+        for name, requested in demand.items():
+            allocation = {}
+            for route in self.lanes[name]:
+                units = flow.get((name, route), 0)
+                if units:
+                    allocation[route] = units
+                    used[route] += units
+                    objective += units * self.values[name, route]
+            served = sum(allocation.values())
+            reason = None
+            if served < requested:
+                reason = ("capacity_limited" if any((name, r) in self.costs for r in self.lanes[name]) else "no_eligible_route")
+            cases[name] = {"demand": requested, "served": served, "unserved": requested - served,
+                           "allocation": allocation, "reason": reason, "rejected_routes": self.rejected[name]}
+        served = sum(used.values())
+        return {
+            "status": "served" if served == amount else "shortfall",
+            "demand": amount, "served": served, "unserved": amount - served, "objective_total": _money(objective, self.exponent),
+            "cases": cases, "routes": {
+                r: {"capacity": limit, "used": used[r], "remaining": limit - used[r]} for r, limit in limits.items()
+            },
+        }, objective
 
 
-def allocate(study, raw, shock=None):
+def prepare(study, raw, shock=None):
     demand, limits, lanes = _read_plan(study, raw)
     shocked = None
     if shock is not None:
@@ -130,16 +141,22 @@ def allocate(study, raw, shock=None):
     # the ordering unchanged and gives Dijkstra nonnegative initial costs.
     boundary = (max if maximize else min)(values.values(), default=0)
     costs = {lane: boundary - value if maximize else value - boundary for lane, value in values.items()}
-    base, base_money = _solve(demand, limits, lanes, costs, values, exponent, rejected)
+    model = AllocationModel(lanes, costs, values, exponent, rejected, first.objective.metric,
+                            first.transaction.receive_currency if maximize else first.transaction.send_currency)
+    return model, demand, limits, shocked
+
+
+def allocate(study, raw, shock=None):
+    model, demand, limits, shocked = prepare(study, raw, shock)
+    base, base_money = model.solve(demand, limits)
     later = delta = None
     if shocked is not None:
-        later, later_money = _solve(shocked, limits, lanes, costs, values, exponent, rejected)
+        later, later_money = model.solve(shocked, limits)
         delta = {field: later[field] - base[field] for field in ("demand", "served", "unserved")}
-        delta["objective_total"] = _money(later_money - base_money, exponent)
+        delta["objective_total"] = _money(later_money - base_money, model.exponent)
     return {
         "report_version": "corridor-lab.allocation/v1", "study_sha256": _digest(study.document),
-        "objective": first.objective.metric,
-        "currency": first.transaction.receive_currency if maximize else first.transaction.send_currency,
+        "objective": model.objective, "currency": model.currency,
         "baseline": base, "shock": later, "delta": delta,
         "status": "shortfall" if base["unserved"] or (later and later["unserved"]) else "served",
     }
