@@ -27,6 +27,7 @@ def add_commands(commands):
         "provision": "choose the cheapest fixed capacity purchase that serves every declared period",
         "budget": "compare affordable purchases by worst-case commitment coverage and total service",
         "procurement": "replay authored orders, funding releases, lead times and service in chronological order",
+        "reschedule": "repair procurement timing within authorized order windows and export the native schedule",
         "holdout": "apply a frozen decision to a separately authored study",
     }
     for name, help_text in specifications.items():
@@ -49,8 +50,8 @@ def add_commands(commands):
                 outputs.add_argument("--verify", help="verify a saved receipt against these primary inputs")
             else:
                 sub.add_argument("--output", help="new allocation report JSON")
-        if name in {"provision", "budget", "procurement"}:
-            if name == "procurement":
+        if name in {"provision", "budget", "procurement", "reschedule"}:
+            if name in {"procurement", "reschedule"}:
                 sub.add_argument("--schedule", required=True, help="chronological orders, funds and delivery leads JSON")
             if name == "budget":
                 sub.add_argument("--budget", required=True, type=int, help="integer spending limit for one fixed purchase")
@@ -58,7 +59,13 @@ def add_commands(commands):
             sub.add_argument("--purchase", required=True, help="per-route slot prices and purchase limits JSON")
             sub.add_argument("--period", nargs=2, metavar=("NAME", "FILE"), action="append", required=True,
                              help="named period JSON, repeat for each independent period")
-            sub.add_argument("--output", help="new multi-period purchase report JSON")
+            if name == "reschedule":
+                sub.add_argument("--windows", required=True, help="authorized date window for each movable order")
+                outputs = sub.add_mutually_exclusive_group()
+                outputs.add_argument("--output", help="new timing repair report JSON")
+                outputs.add_argument("--write-schedule", help="new native procurement schedule if the repair clears")
+            else:
+                sub.add_argument("--output", help="new multi-period purchase report JSON")
         if name == "capacity-template":
             sub.add_argument("--output", required=True, help="new capacity plan JSON")
         if name == "holdout":
@@ -101,13 +108,16 @@ def run(args):
         if args.action == "capacity-template":
             from .study_capacity import template
             result = template(study)
-        elif args.action in {"provision", "budget", "procurement"}:
+        elif args.action in {"provision", "budget", "procurement", "reschedule"}:
             from .study_provision import MAX_PERIODS, provision
             if len(args.period) > MAX_PERIODS or len(dict(args.period)) != len(args.period):
                 raise InputError("provide at most sixteen distinct period names")
             periods = {name: load_json(path) for name, path in args.period}
             capacity, purchase = load_json(args.capacity), load_json(args.purchase)
-            if args.action == "procurement":
+            if args.action == "reschedule":
+                from .study_reschedule import reschedule
+                result = reschedule(study, capacity, purchase, periods, load_json(args.schedule), load_json(args.windows))
+            elif args.action == "procurement":
                 from .study_procurement import audit
                 result = audit(study, capacity, purchase, periods, load_json(args.schedule))
             elif args.action == "budget":
@@ -142,14 +152,19 @@ def run(args):
             result = switches(compare(study), args.current, args.proposed, args.limit)
         else:
             result = seal(study, args.current, args.proposed, args.limit)
+    if getattr(args, "write_schedule", None) is not None and result["proposed_schedule"] is not None:
+        atomic_write_text(args.write_schedule, canonical_dumps(result["proposed_schedule"]),
+                          max_bytes=MAX_INPUT_BYTES, replace=False)
+        sys.stdout.write("created\n")
+        return 0
     text = canonical_dumps(result)
     if getattr(args, "output", None) is not None:
-        limit = MAX_REPORT_BYTES if args.action in {"provision", "budget", "procurement"} else MAX_INPUT_BYTES
+        limit = MAX_REPORT_BYTES if args.action in {"provision", "budget", "procurement", "reschedule"} else MAX_INPUT_BYTES
         atomic_write_text(args.output, text, max_bytes=limit, replace=False)
         sys.stdout.write("created\n")
     else:
         sys.stdout.write(text)
     failure_status = {"holdout": "regression", "allocate": "shortfall", "expand": "infeasible",
                       "stress-expansion": "shortfall", "provision": "infeasible", "budget": "shortfall",
-                      "procurement": "exception"}
+                      "procurement": "exception", "reschedule": "infeasible"}
     return int(args.action in failure_status and result.get("status") == failure_status[args.action])
