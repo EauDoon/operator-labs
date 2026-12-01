@@ -28,7 +28,7 @@ def _purchase(raw, limits):
                     for r in sorted(limits)}
 
 
-def _choices(limits, bounds, prices, periods, costs):
+def useful_caps(limits, bounds, periods, costs):
     # No route needs capacity above the largest set of eligible commitments
     # it could serve in a single open period. Redundant slots can never win
     # the secondary minimum-quantity objective, including at a zero price.
@@ -38,6 +38,11 @@ def _choices(limits, bounds, prices, periods, costs):
         ceiling = max((sum(n for case, n in p["minimum_service"].items() if (case, route) in costs)
                        for p in periods.values() if route not in p["unavailable_routes"]), default=0)
         caps.append(min(bounds[route], max(0, ceiling - limits[route])))
+    return routes, caps
+
+
+def _choices(limits, bounds, prices, periods, costs):
+    routes, caps = useful_caps(limits, bounds, periods, costs)
     count = prod(n + 1 for n in caps)
     work = sum((1 + sum(p["minimum_service"].values())) * (1 + len(costs)) for p in periods.values())
     if count > MAX_PORTFOLIOS or count * work > MAX_SEARCH_WORK:
@@ -49,8 +54,8 @@ def _choices(limits, bounds, prices, periods, costs):
     return routes, sorted(ranked)
 
 
-def provision(study, capacity, purchase, periods):
-    """Minimize purchase cost, then quantity, with one reusable vector for every period."""
+def prepare_purchase(study, capacity, purchase, periods):
+    """Validate shared capacity, prices, bounds and independent named periods."""
     if not isinstance(periods, dict) or not 1 <= len(periods) <= MAX_PERIODS:
         raise InputError("provide between one and sixteen named periods")
     for name in periods:
@@ -58,6 +63,14 @@ def provision(study, capacity, purchase, periods):
     model, initial_demand, limits, _ = prepare(study, capacity)
     bounds, prices = _purchase(purchase, limits)
     periods = {k: read_period(periods[k], model.lanes, limits) for k in sorted(periods)}
+    normalized = {"version": PLAN, "demand": initial_demand, "route_capacity": limits, "allowed_routes": model.lanes}
+    return model, normalized, bounds, prices, periods
+
+
+def provision(study, capacity, purchase, periods):
+    """Minimize purchase cost, then quantity, with one reusable vector for every period."""
+    model, normalized, bounds, prices, periods = prepare_purchase(study, capacity, purchase, periods)
+    limits = normalized["route_capacity"]
     routes, choices = _choices(limits, bounds, prices, periods, model.costs)
     # Only service feasibility matters during purchase search. Native route
     # economics determine assignments once capacity for a period is fixed.
@@ -89,7 +102,6 @@ def provision(study, capacity, purchase, periods):
             "period": period, "period_sha256": _digest(period), "baseline": baseline,
             "with_purchase": None if blocked else replay, "at_bounds": replay if blocked else None,
         }
-    normalized = {"version": PLAN, "demand": initial_demand, "route_capacity": limits, "allowed_routes": model.lanes}
     return {
         "report_version": "corridor-lab.provision/v1", "status": "infeasible" if blocked else "feasible",
         "study_sha256": _digest(study.document), "capacity_sha256": _digest(normalized),
