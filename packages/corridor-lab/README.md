@@ -493,6 +493,93 @@ fractions. Estimates above 3,000,000 and other invalid requests return exit 2.
 Create a new report path on each run. Moving the original files and rerunning
 with the same named periods reproduces both choices.
 
+### Audit a procurement schedule
+
+Before choosing whether to fund an order this period or next, replay the
+operator's actual proposed quantities in chronological order. The original
+fictional study, capacity, prices and service-period files supply the same
+route assumptions as the budget comparison. A separate schedule records
+funding releases, orders and delivery lead times.
+
+Consider an empty route priced at two units with a one-period lead time.
+Two periods each promise one transaction on that route. Buying one slot
+in the first period must serve zero transactions in the first and one in the
+second. Moving the same order to the second period must leave both commitments
+unserved and one paid slot in transit. If each period contributes only one
+funding unit, an order submitted in the first must be rejected and remain
+unplaced until the operator explicitly orders again.
+
+Use `study.json`, `budget-base.json` and `budget-prices.json` from the budget
+example above. The tokenized-deposit route starts empty and costs two units
+per added slot. Save this period file as `one-promise.json`. The command below
+uses it for two distinct named periods with identical assumptions.
+
+```json
+{
+  "version": "corridor-lab.expansion-holdout/v1",
+  "demand": {"control": 0, "stress": 1},
+  "minimum_service": {"control": 0, "stress": 1},
+  "unavailable_routes": []
+}
+```
+
+Save the funding and actual orders as `schedule.json`. Stage order in this
+array determines chronology. The command-line order of the period files has
+no effect.
+
+```json
+{
+  "version": "corridor-lab.procurement-schedule/v1",
+  "lead_periods": {"fictional-gui-linked-instant": 0, "fictional-gui-tokenized-deposit": 1},
+  "stages": [
+    {"period": "first", "funds": 2, "order": {"fictional-gui-linked-instant": 0, "fictional-gui-tokenized-deposit": 1}},
+    {"period": "second", "funds": 0, "order": {"fictional-gui-linked-instant": 0, "fictional-gui-tokenized-deposit": 0}}
+  ]
+}
+```
+
+```text
+corridorlab study procurement study.json --capacity budget-base.json --purchase budget-prices.json --period first one-promise.json --period second one-promise.json --schedule schedule.json --output timeline.json
+```
+
+This replay spends two units in the first stage. Its `service.target_served`
+values are 0 and 1, so the report records `first` in `missed_periods` and the
+command returns 1. To test a later purchase, copy the schedule and move the
+tokenized-deposit quantity of one to the second order. Keep the funding dates
+and price fixed. The two service counts are now 0 and 0. The report lists the
+accepted order in `pending_deliveries`, due in stage 3. Append a third named
+period and an empty order to see the slot arrive. Earlier stage rows reproduce
+unchanged.
+
+Each stage starts with the previous cash balance and credits the stated funds.
+The complete order must fit both the available balance and the remaining
+per-route purchase bounds. Accepted orders are paid once and consume their
+purchase limits immediately, including slots still in transit. A rejected
+batch leaves all of its requested slots unpurchased and all of its cash
+available. The report lists each applicable reason. A later stage can contain
+an explicitly submitted new order. An all-zero order records `none`. A
+positive-quantity free order can still be accepted or rejected at the cap.
+
+Delivery occurs at the one-based order stage plus the route's lead time. A
+zero lead delivers before service in that stage. Closing a route reduces its
+usable capacity to zero in the period, while its paid order can still arrive
+on time. After reopening, original and installed capacity are both available.
+`installed_by_route` counts arrived additions. Per-route capacity in the
+stage allocation includes original slots and applies closures. A stage's
+report includes the order decision, cash before and after, arrivals, and
+service by case and route under the study's guardrails.
+
+Supply each of the one to sixteen declared periods exactly once in the stage
+list. Use every route ID in each order and the lead-time map. Funding releases
+are whole purchasing units from zero to 10¹⁵ per stage, leads are zero to
+sixteen periods, and requested quantities are zero to 4,096 per route per
+stage. These fictional orders have fixed prices, deterministic arrival times,
+and no cancellations or refunds. Positive uncommitted demand can remain
+unserved even when every promise is met. Exit 0 means all orders and service
+commitments cleared, including any normally pending deliveries. Exit 1 saves a
+completed audit with a declined order or missed commitment. Exit 2 indicates
+invalid inputs or an output error. Output is create-only with a 5 MB file limit.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`
