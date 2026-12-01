@@ -94,6 +94,13 @@ case commitments in all periods. The other maximizes total promised service.
 Each comes with per-case allocations and their exact coverage fractions.
 [Run the budget comparison](packages/corridor-lab/README.md#compare-purchases-under-a-fixed-budget).
 
+### Audit actual purchase timing
+
+Corridor Lab 2.7 replays a fictional operator's scheduled orders alongside
+funding releases, delivery lead times and route outages. Each period shows
+which orders cleared, which slots arrived and which commitments the available
+routes could serve. [Replay the procurement example](packages/corridor-lab/README.md#audit-a-procurement-schedule).
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a
