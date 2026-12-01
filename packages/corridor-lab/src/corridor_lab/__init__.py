@@ -2,6 +2,6 @@
 
 from .scenario import ScenarioError, load_scenario
 
-__version__ = "2.6.0"
+__version__ = "2.7.0"
 
 __all__ = ["ScenarioError", "load_scenario"]

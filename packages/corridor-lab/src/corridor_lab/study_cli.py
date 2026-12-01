@@ -26,6 +26,7 @@ def add_commands(commands):
         "stress-expansion": "test the fixed additions from a verified expansion in a held-out period",
         "provision": "choose the cheapest fixed capacity purchase that serves every declared period",
         "budget": "compare affordable purchases by worst-case commitment coverage and total service",
+        "procurement": "replay authored orders, funding releases, lead times and service in chronological order",
         "holdout": "apply a frozen decision to a separately authored study",
     }
     for name, help_text in specifications.items():
@@ -48,7 +49,9 @@ def add_commands(commands):
                 outputs.add_argument("--verify", help="verify a saved receipt against these primary inputs")
             else:
                 sub.add_argument("--output", help="new allocation report JSON")
-        if name in {"provision", "budget"}:
+        if name in {"provision", "budget", "procurement"}:
+            if name == "procurement":
+                sub.add_argument("--schedule", required=True, help="chronological orders, funds and delivery leads JSON")
             if name == "budget":
                 sub.add_argument("--budget", required=True, type=int, help="integer spending limit for one fixed purchase")
             sub.add_argument("--capacity", required=True, help="original capacity plan JSON")
@@ -98,13 +101,16 @@ def run(args):
         if args.action == "capacity-template":
             from .study_capacity import template
             result = template(study)
-        elif args.action in {"provision", "budget"}:
+        elif args.action in {"provision", "budget", "procurement"}:
             from .study_provision import MAX_PERIODS, provision
             if len(args.period) > MAX_PERIODS or len(dict(args.period)) != len(args.period):
                 raise InputError("provide at most sixteen distinct period names")
             periods = {name: load_json(path) for name, path in args.period}
             capacity, purchase = load_json(args.capacity), load_json(args.purchase)
-            if args.action == "budget":
+            if args.action == "procurement":
+                from .study_procurement import audit
+                result = audit(study, capacity, purchase, periods, load_json(args.schedule))
+            elif args.action == "budget":
                 from .study_budget import assess_budget
                 result = assess_budget(study, capacity, purchase, periods, args.budget)
             else:
@@ -138,11 +144,12 @@ def run(args):
             result = seal(study, args.current, args.proposed, args.limit)
     text = canonical_dumps(result)
     if getattr(args, "output", None) is not None:
-        limit = MAX_REPORT_BYTES if args.action in {"provision", "budget"} else MAX_INPUT_BYTES
+        limit = MAX_REPORT_BYTES if args.action in {"provision", "budget", "procurement"} else MAX_INPUT_BYTES
         atomic_write_text(args.output, text, max_bytes=limit, replace=False)
         sys.stdout.write("created\n")
     else:
         sys.stdout.write(text)
     failure_status = {"holdout": "regression", "allocate": "shortfall", "expand": "infeasible",
-                      "stress-expansion": "shortfall", "provision": "infeasible", "budget": "shortfall"}
+                      "stress-expansion": "shortfall", "provision": "infeasible", "budget": "shortfall",
+                      "procurement": "exception"}
     return int(args.action in failure_status and result.get("status") == failure_status[args.action])
