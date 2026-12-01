@@ -9,7 +9,7 @@ from .study_expansion import expand_prepared, verify_receipt
 HOLDOUT = "corridor-lab.expansion-holdout/v1"
 
 
-def _period(raw, lanes, limits):
+def read_period(raw, lanes, limits):
     item = _fields(raw, {"version", "demand", "minimum_service", "unavailable_routes"}, "expansion holdout")
     if item["version"] != HOLDOUT:
         raise InputError("unsupported expansion holdout version")
@@ -27,7 +27,12 @@ def _period(raw, lanes, limits):
             "unavailable_routes": sorted(unavailable)}
 
 
-def _service(model, period, limits):
+def surviving_capacity(limits, additions, period):
+    closed = set(period["unavailable_routes"])
+    return {route: 0 if route in closed else n + additions.get(route, 0) for route, n in limits.items()}
+
+
+def service_report(model, period, limits):
     floors = period["minimum_service"]
     allocation, _ = model.solve(period["demand"], limits, minimum=floors)
     shortfalls = {}
@@ -48,13 +53,10 @@ def assess(study, capacity, targets, receipt, holdout, shock=None):
     verified = verify_receipt(training, receipt)
     if training["status"] != "feasible":
         raise InputError("an infeasible training receipt has no expansion to stress-test")
-    period = _period(holdout, model.lanes, base_limits)
+    period = read_period(holdout, model.lanes, base_limits)
     additions = training["added_by_route"]
-    closed = set(period["unavailable_routes"])
-    base = {r: 0 if r in closed else n for r, n in base_limits.items()}
-    fixed = {r: 0 if r in closed else n + additions[r] for r, n in base_limits.items()}
-    baseline = _service(model, period, base)
-    expanded = _service(model, period, fixed)
+    baseline = service_report(model, period, surviving_capacity(base_limits, {}, period))
+    expanded = service_report(model, period, surviving_capacity(base_limits, additions, period))
     return {
         "report_version": "corridor-lab.expansion-stress/v1",
         "status": "shortfall" if expanded["target_shortfalls"] else "pass",
