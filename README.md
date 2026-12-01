@@ -86,6 +86,14 @@ It reports cost, slots and the allocations each period can sustain. When a
 commitment is impossible, the report identifies the periods that still fall
 short at the purchase limits. [Run the purchase example](packages/corridor-lab/README.md#purchase-fixed-capacity-across-several-periods).
 
+### Compare service commitments within a budget
+
+When full service costs more than the budget, Corridor Lab 2.6 compares two
+affordable purchases. One protects the minimum coverage across all positive
+case commitments in all periods. The other maximizes total promised service.
+Each comes with per-case allocations and their exact coverage fractions.
+[Run the budget comparison](packages/corridor-lab/README.md#compare-purchases-under-a-fixed-budget).
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a
