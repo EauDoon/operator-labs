@@ -138,6 +138,60 @@ def check_capacity_journey(root, run, study):
     assert output.read_bytes() == result_bytes
 
     check_expansion_journey(root, run, study, request, first, second)
+    check_shared_purchase(root, run, study, request, first, second)
+
+
+def check_shared_purchase(root, run, study, template, first, second):
+    """Buy one reusable allocation, then replay it in two independent closures."""
+    inputs = root / "shared purchase"
+    inputs.mkdir()
+    (inputs / "study.json").write_bytes(study.read_bytes())
+
+    def write(name, value):
+        (inputs / name).write_text(json.dumps(value), encoding="utf-8")
+
+    capacity = json.loads(template.read_bytes())
+    routes = capacity["route_capacity"]
+    capacity["route_capacity"] = dict.fromkeys(routes, 0)
+    capacity["allowed_routes"] = {"control": [first, second], "stress": [second]}
+    write("capacity.json", capacity)
+    prices = {route: 4 if route == second else 2 for route in routes}
+    bounds = {route: int(route in (first, second)) for route in routes}
+    purchase = {"version": "corridor-lab.slot-purchase/v1", "cost_per_slot": prices, "max_additional": bounds}
+    write("purchase.json", purchase)
+    for name, closed in (("morning", first), ("evening", second)):
+        write(name + ".json", {"version": "corridor-lab.expansion-holdout/v1",
+              "demand": {"control": 1, "stress": 0}, "minimum_service": {"control": 1, "stress": 0},
+              "unavailable_routes": [closed]})
+
+    def provision(directory, names, purchase_name="purchase.json", expected=0):
+        args = []
+        for name in names:
+            args.extend(("--period", name, directory / (name + ".json")))
+        return json.loads(run("study", "provision", directory / "study.json", "--capacity",
+                              directory / "capacity.json", "--purchase", directory / purchase_name,
+                              *args, expected=expected))
+
+    originals = {path.name: path.read_bytes() for path in inputs.iterdir()}
+    for name, price in (("morning", 4), ("evening", 2)):
+        solo = provision(inputs, [name])
+        assert (solo["total_cost"], solo["total_added"]) == (price, 1)
+    joint = provision(inputs, ["morning", "evening"])
+    assert (joint["status"], joint["total_cost"], joint["total_added"]) == ("feasible", 6, 2)
+    assert joint["added_by_route"] == bounds
+    for period in joint["periods"].values():
+        assert period["baseline"]["target_served"] == 0 and period["with_purchase"]["target_served"] == 1
+    moved = root / "transferred purchase"
+    inputs.rename(moved)
+    assert provision(moved, ["evening", "morning"]) == joint
+
+    purchase["max_additional"] = dict(bounds, **{second: 0})
+    (moved / "restricted purchase.json").write_text(json.dumps(purchase), encoding="utf-8")
+    blocked = provision(moved, ["morning", "evening"], "restricted purchase.json", expected=1)
+    assert blocked["status"] == "infeasible" and blocked["total_cost"] is None
+    assert blocked["blocked_periods"] == ["morning"]
+    assert blocked["periods"]["morning"]["at_bounds"]["target_shortfalls"]["control"] == 1
+    assert all((moved / name).read_bytes() == data for name, data in originals.items())
 
 
 def check_expansion_journey(root, run, study, request, flexible_route, restricted_route):

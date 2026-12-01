@@ -78,6 +78,14 @@ against another period's demand, per-case service commitments and route outages.
 It shows what the investment contributes and which commitments miss.
 [Run the fixed-expansion example](packages/corridor-lab/README.md#stress-test-a-fixed-expansion).
 
+### Purchase capacity for several periods
+
+Corridor Lab 2.5 chooses the lowest-cost fixed purchase that meets service
+commitments across named periods with distinct demand and route outages.
+It reports cost, slots and the allocations each period can sustain. When a
+commitment is impossible, the report identifies the periods that still fall
+short at the purchase limits. [Run the purchase example](packages/corridor-lab/README.md#purchase-fixed-capacity-across-several-periods).
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a
