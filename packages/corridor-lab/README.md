@@ -580,6 +580,91 @@ commitments cleared, including any normally pending deliveries. Exit 1 saves a
 completed audit with a declined order or missed commitment. Exit 2 indicates
 invalid inputs or an output error. Output is create-only with a 5 MB file limit.
 
+### Repair an order schedule within authorized dates
+
+After the procurement audit identifies a declined order or a service shortfall,
+a planner can look for the smallest timing change that clears every stage.
+The original study, capacity, purchase terms, named periods and authored
+schedule remain the primary inputs. A separate file declares when each movable
+order may be submitted. Keep every order batch intact, every funding release
+on its original date and the same service promises.
+
+For an acceptance case, start two empty routes A and B with zero lead, one
+permitted additional slot each, and prices of one and two. Three stages release
+one, two and zero funding units. The first stage promises A service, while
+the middle and last promise B service. The original first order buys B and the
+middle order buys A. A clear repair must swap both orders. Moving just one
+would collide with the other. If the B order stays pinned to the first date,
+no allowed repair can clear all the stages. A reviewer must be able to replay
+the repaired file with the existing procurement audit.
+
+For a two-period replay, use the preceding procurement example's study,
+capacity, prices, and `one-promise.json`. Copy the original schedule to
+`late.json`. Set the tokenized-deposit order to zero in the first stage and
+one in the second, keeping the first stage's funding release of two. In this
+case only the second period has a service promise. Save the first period as
+`setup.json`.
+
+```json
+{
+  "version": "corridor-lab.expansion-holdout/v1",
+  "demand": {"control": 0, "stress": 0},
+  "minimum_service": {"control": 0, "stress": 0},
+  "unavailable_routes": []
+}
+```
+
+Save the allowed dates in `windows.json`. The key `second` identifies the
+positive order by its original stage. Dates refer to positions in the
+schedule's stage array. An omitted batch stays on its original date.
+
+```json
+{
+  "version": "corridor-lab.order-windows/v1",
+  "windows": {"second": {"earliest": "first", "latest": "second"}}
+}
+```
+
+```text
+corridorlab study reschedule study.json --capacity budget-base.json --purchase budget-prices.json --period first setup.json --period second one-promise.json --schedule late.json --windows windows.json --output decision.json
+corridorlab study reschedule study.json --capacity budget-base.json --purchase budget-prices.json --period first setup.json --period second one-promise.json --schedule late.json --windows windows.json --write-schedule repaired.json
+corridorlab study procurement study.json --capacity budget-base.json --purchase budget-prices.json --period first setup.json --period second one-promise.json --schedule repaired.json
+```
+
+The original audit misses the second period. Moving that one order forward
+from the second stage to the first spends the same two units and delivers before
+the promise falls due. The decision reports one changed batch and a total
+distance of one stage. The last command audits the exported procurement file
+and returns `clear`. To test the authorization boundary, use an empty
+`windows` object in a new file. The only allowed placement misses the
+commitment, so the report is `infeasible` and there is no schedule to export.
+Existing schedules and reports can be moved to another directory and replayed.
+
+Each inclusive window must contain the original stage. The planner can exchange
+occupied order dates. Each positive-quantity batch keeps its route quantities
+together and occupies a distinct date. The original prices, leads, period order,
+funding releases, closures and service minimums still apply. An eligible repair
+must pass the native procurement audit with every order accepted and every
+service promise met. A normally pending delivery alone can still clear.
+
+Among clear schedules, prefer the fewest changed batches, then the smallest
+sum of absolute stage shifts. Ties use the chronological destination positions
+of batches in their original order. The report includes the baseline and
+proposed audit summaries, the moved batches, the input fingerprints, and counts
+of audited placements with financing or purchase-limit exceptions, service
+shortfalls, or both. If the original already clears, it is immediately optimal.
+If every authorized placement has an exception, the report records infeasibility.
+
+`--output` saves the report. `--write-schedule` creates a standalone native
+schedule for a clear result. Both destinations are create-only. Exit 0 means a
+clear schedule was found, including the original. Exit 1 means the complete
+permitted search found none. Exit 2 indicates an invalid request, output
+failure, or a search limit. A limited search leaves the decision unresolved.
+The search permits 65,536 generated partial or complete placements and 4,096
+extra complete audits beyond the original. Each extra audit contributes the
+sum over periods of `(1 + full demand) × (1 + eligible case/route lanes)` to a
+3,000,000-unit work limit. Narrowing date windows can reduce this work.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`

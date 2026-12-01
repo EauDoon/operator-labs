@@ -12,6 +12,16 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-01
+
+### Added
+
+- Corridor Lab can move intact procurement order batches inside operator-defined
+  date windows. It finds the fewest moves that clear every stage and exports a
+  native schedule for independent procurement replay. Fixed orders, funding
+  dates, route lead times and service promises remain binding.
+- TraceCanary follows the repository's shared 2.8.0 package version.
+
 ## [2.7.0] - 2026-12-01
 
 ### Added
@@ -1043,6 +1053,7 @@ None.
   `RELEASE-NOTES.md` or `PROGRESS.md`.
 
 [Unreleased]: https://github.com/EauDoon/operator-labs/commits/main
+[2.8.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#repair-order-dates-and-replay-the-result
 [2.7.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#audit-actual-purchase-timing
 [2.6.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#compare-service-commitments-within-a-budget
 [2.5.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#purchase-capacity-for-several-periods
