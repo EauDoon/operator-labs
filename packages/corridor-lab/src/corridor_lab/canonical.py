@@ -73,10 +73,10 @@ def _check_nesting(value: Any, depth: int = 0) -> None:
             _check_nesting(item, depth + 1)
 
 
-def parse_json_bytes(raw: bytes) -> Any:
+def parse_json_bytes(raw: bytes, *, max_bytes: int = MAX_INPUT_BYTES) -> Any:
     """Parse bounded UTF-8 JSON while rejecting duplicate keys."""
-    if len(raw) > MAX_INPUT_BYTES:
-        raise InputError(f"input exceeds {MAX_INPUT_BYTES} bytes")
+    if len(raw) > max_bytes:
+        raise InputError(f"input exceeds {max_bytes} bytes")
     try:
         value = json.loads(
             raw.decode("utf-8"),
@@ -120,12 +120,12 @@ def parse_json_text(text: str) -> Any:
     return parse_json_bytes(raw)
 
 
-def load_json(path: str | Path) -> Any:
+def load_json(path: str | Path, *, max_bytes: int = MAX_INPUT_BYTES) -> Any:
     """Load a bounded JSON document while rejecting duplicate keys."""
-    return parse_json_bytes(read_bounded_bytes(path))
+    return parse_json_bytes(read_bounded_bytes(path, max_bytes=max_bytes), max_bytes=max_bytes)
 
 
-def read_bounded_bytes(path: str | Path) -> bytes:
+def read_bounded_bytes(path: str | Path, *, max_bytes: int = MAX_INPUT_BYTES) -> bytes:
     """Read at most one byte beyond the input limit for fail-closed sizing."""
     input_path = Path(path)
     try:
@@ -138,11 +138,11 @@ def read_bounded_bytes(path: str | Path) -> bytes:
         ) as input_file:
             if not stat.S_ISREG(os.fstat(input_file.fileno()).st_mode):
                 raise InputError("input must be a regular file")
-            raw = input_file.read(MAX_INPUT_BYTES + 1)
+            raw = input_file.read(max_bytes + 1)
     except OSError as exc:
         raise InputError(f"cannot read {input_path}: {exc}") from exc
-    if len(raw) > MAX_INPUT_BYTES:
-        raise InputError(f"input exceeds {MAX_INPUT_BYTES} bytes")
+    if len(raw) > max_bytes:
+        raise InputError(f"input exceeds {max_bytes} bytes")
     return raw
 
 
