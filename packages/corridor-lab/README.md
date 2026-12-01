@@ -400,6 +400,99 @@ above 3,000,000 returns exit 2. Invalid inputs and output errors also return
 2. A feasible purchase returns 0. Reports use a new destination and have a
 5 MB file limit. The result covers the supplied fictional periods and prices.
 
+### Compare purchases under a fixed budget
+
+A plan that meets all commitments can exceed the available purchasing budget.
+Compare the highest attainable coverage of the least-served case with the
+largest total number of promised transactions that can be served. The purchase
+stays fixed across all declared periods. A case's coverage is its served
+commitment divided by the original minimum promised to that case in that period.
+
+Consider two cases on exclusive routes A and B with commitments of four and two.
+A has two initial slots and can buy two more at one unit each. B starts empty and
+can buy two at two units each. With a budget of two, an investment protecting
+the least-served case must buy one B slot. It serves three commitments with
+both cases at one-half coverage. Maximizing volume must instead buy two A slots,
+serving four commitments while B gets none. Reporting four units and one-half
+coverage for the same purchase would falsify the comparison. At a budget of
+six the two criteria must agree on full service.
+
+Using the two-case built-in `study.json`, save these three files. In
+`budget-base.json`, each case can use one route.
+
+```json
+{
+  "version": "corridor-lab.capacity/v1",
+  "demand": {"control": 4, "stress": 2},
+  "route_capacity": {"fictional-gui-linked-instant": 2, "fictional-gui-tokenized-deposit": 0},
+  "allowed_routes": {"control": ["fictional-gui-linked-instant"], "stress": ["fictional-gui-tokenized-deposit"]}
+}
+```
+
+In `budget-prices.json`, give the first route a slot price of one and the
+second a slot price of two in the same purchasing unit.
+
+```json
+{
+  "version": "corridor-lab.slot-purchase/v1",
+  "cost_per_slot": {"fictional-gui-linked-instant": 1, "fictional-gui-tokenized-deposit": 2},
+  "max_additional": {"fictional-gui-linked-instant": 2, "fictional-gui-tokenized-deposit": 2}
+}
+```
+
+In `commitments.json`, both cases promise to serve their full declared demand.
+
+```json
+{
+  "version": "corridor-lab.expansion-holdout/v1",
+  "demand": {"control": 4, "stress": 2},
+  "minimum_service": {"control": 4, "stress": 2},
+  "unavailable_routes": []
+}
+```
+
+```text
+corridorlab study budget study.json --capacity budget-base.json --purchase budget-prices.json --period shift commitments.json --budget 2 --output rationed.json
+corridorlab study budget study.json --capacity budget-base.json --purchase budget-prices.json --period shift commitments.json --budget 6 --output funded.json
+```
+
+The first command returns 1 and saves both valid choices. Under `maximin`,
+control receives 2/4 and stress receives 1/2. Under `max_volume`, control
+receives 4/4 and stress receives 0/2. The `volume_tradeoff` is one promised
+transaction. The second command returns 0, with four slots purchased for six
+units and all six commitments fulfilled. Each report shows the money spent,
+the slots bought, and a feasible route assignment and exact fraction for each
+positive promise. Zero commitments have null coverage and do not enter the
+minimum. If every commitment is zero, the result has full coverage and zero cost.
+
+Add more `--period NAME FILE` pairs to compare another demand mix or outage.
+Each case in each period counts separately. The quantity to allocate is the
+period's service commitment, so excess uncommitted demand does not compete
+for its slots. An affordable purchase is paid for once. Its slots can be
+reused in later periods. The program checks exact integer allocations against
+candidate coverage fractions, rounding each required case count upward. For
+each fixed purchase, it finds the greatest minimum fraction across all positive
+commitments, and the largest total number of committed units served. Either
+ordering can be selected for inspection in the report. A wholly unreachable
+promise fixes the minimum fraction at zero, so total service decides among the
+remaining alternatives.
+
+After the two service criteria, ties favor lower spend, fewer slots, then the
+lexicographically smallest quantity vector in sorted route order. Within a
+chosen purchase, allocations meet its common coverage guarantee and maximize
+promised volume, then optimize the study's transaction objective. The report's
+`currency` labels that economic objective. Budget and slot prices share the
+operator's purchasing unit.
+
+Budgets are whole units from zero to 10¹⁵. The original 16-period and
+5 MB output limits apply. This search admits at most 4,096 affordable
+purchase vectors after excluding redundant quantities. Its work estimate
+multiplies the period-work sum used by `provision` by the affordable vector
+count and one plus the maximum binary-search probes for the distinct attainable
+fractions. Estimates above 3,000,000 and other invalid requests return exit 2.
+Create a new report path on each run. Moving the original files and rerunning
+with the same named periods reproduces both choices.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`

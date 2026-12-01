@@ -139,6 +139,55 @@ def check_capacity_journey(root, run, study):
 
     check_expansion_journey(root, run, study, request, first, second)
     check_shared_purchase(root, run, study, request, first, second)
+    check_budget_journey(root, run, study, request, first, second)
+
+
+def check_budget_journey(root, run, study, template, first, second):
+    """Compare service to each promised group under a single spending limit."""
+    inputs = root / "budget inputs"
+    inputs.mkdir()
+    (inputs / "study.json").write_bytes(study.read_bytes())
+    capacity = json.loads(template.read_bytes())
+    routes = capacity["route_capacity"]
+    capacity["route_capacity"] = {route: 2 if route == first else 0 for route in routes}
+    capacity["allowed_routes"] = {"control": [first], "stress": [second]}
+    purchase = {"version": "corridor-lab.slot-purchase/v1",
+                "cost_per_slot": {route: 2 if route == second else 1 for route in routes},
+                "max_additional": {route: 2 if route in (first, second) else 0 for route in routes}}
+    floors = {"control": 4, "stress": 2}
+    period = {"version": "corridor-lab.expansion-holdout/v1", "demand": floors,
+              "minimum_service": floors, "unavailable_routes": []}
+    for name, data in (("capacity", capacity), ("terms", purchase), ("period", period)):
+        (inputs / (name + ".json")).write_text(json.dumps(data), encoding="utf-8")
+
+    def review(directory, budget, expected):
+        return json.loads(run("study", "budget", directory / "study.json", "--capacity", directory / "capacity.json",
+                              "--purchase", directory / "terms.json", "--period", "shift", directory / "period.json",
+                              "--budget", str(budget), expected=expected))
+
+    source = {p.name: p.read_bytes() for p in inputs.iterdir()}
+    short = review(inputs, 2, 1)
+    assert (short["status"], short["total_requested"]) == ("shortfall", 6)
+    for label, expected_count, covered, added in (
+        ("maximin", 3, (1, 2), second), ("max_volume", 4, (0, 1), first),
+    ):
+        arm = short[label]
+        assert (arm["total_served"], arm["total_cost"]) == (expected_count, 2)
+        assert (arm["worst_coverage"]["numerator"], arm["worst_coverage"]["denominator"]) == covered
+        assert arm["added_by_route"][added] == (1 if label == "maximin" else 2)
+        native = arm["periods"]["shift"]["allocation"]["cases"]
+        assert (native["control"]["served"], native["stress"]["served"]) == (
+            (2, 1) if label == "maximin" else (4, 0)
+        )
+
+    relocated = root / "reviewer budget copy"
+    inputs.rename(relocated)
+    assert review(relocated, 2, 1) == short
+    full = review(relocated, 6, 0)
+    assert full["status"] == "met"
+    for label in ("maximin", "max_volume"):
+        assert (full[label]["total_served"], full[label]["total_cost"]) == (6, 6)
+    assert all((relocated / path).read_bytes() == raw for path, raw in source.items())
 
 
 def check_shared_purchase(root, run, study, template, first, second):

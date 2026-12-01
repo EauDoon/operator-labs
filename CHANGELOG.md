@@ -12,6 +12,16 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-01
+
+### Added
+
+- Corridor Lab compares two fixed purchases under one budget. It computes
+  the highest attainable worst-case promise coverage and the largest total
+  volume of fulfilled commitments, with exact fractions and route assignments
+  for each named period.
+- TraceCanary follows the repository's shared 2.6.0 package version.
+
 ## [2.5.0] - 2026-12-01
 
 ### Added
@@ -1023,6 +1033,7 @@ None.
   `RELEASE-NOTES.md` or `PROGRESS.md`.
 
 [Unreleased]: https://github.com/EauDoon/operator-labs/commits/main
+[2.6.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#compare-service-commitments-within-a-budget
 [2.5.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#purchase-capacity-for-several-periods
 [2.4.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#stress-test-the-chosen-expansion
 [2.3.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#plan-the-smallest-route-expansion
