@@ -240,6 +240,54 @@ def check_reschedule_journey(directory, names, run, replay):
     assert blocked["status"] == "infeasible" and blocked["proposed_schedule"] is None
     assert not absent.exists()
     assert all((handoff / name).read_bytes() == saved for name, saved in submitted.items())
+    check_receiving_journey(handoff, names, run)
+
+
+def check_receiving_journey(directory, names, run):
+    """Reconcile actual deliveries against the repaired native schedule after a handoff."""
+    repaired = json.loads((directory / "repaired.json").read_bytes())
+    order = repaired["stages"][1]
+    assert order["period"] == names[1]
+    instant, delayed = sorted((r for r, qty in order["order"].items() if qty),
+                              key=lambda r: repaired["lead_periods"][r])
+    same_day = {"id": "ticket-A", "order_period": names[1], "received_period": names[1],
+                "route": instant, "quantity": 1}
+    on_time = {**same_day, "id": "ticket-B", "received_period": names[2], "route": delayed}
+    def save(base, name, through, receipts):
+        doc = {"version": "corridor-lab.receipts/v1", "through_period": through, "receipts": receipts}
+        (base / name).write_text(json.dumps(doc), encoding="utf-8")
+    def receive(base, journal, *extra, expected=0):
+        periods = [arg for name in reversed(names) for arg in ("--period", name, base / (name + ".json"))]
+        return run("study", "receive", base / "study.json", "--capacity", base / "capacity.json",
+                   "--purchase", base / "terms.json", "--schedule", base / "repaired.json",
+                   "--receipts", base / journal, *periods, *extra, expected=expected)
+
+    save(directory, "close.json", names[1], [same_day])
+    receive(directory, "close.json", "--output", directory / "checkpoint.json")
+    base = directory.rename(directory.parent / "receiving handoff")
+    checkpoint = base / "checkpoint.json"
+    preserved = checkpoint.read_bytes()
+    prior = json.loads(preserved)
+    assert len(prior["stages"]) == 2 and prior["open_orders"][0]["due"] is False
+    save(base, "all.json", names[2], [on_time, same_day])
+    resumed = json.loads(receive(base, "all.json", "--previous", checkpoint))
+    assert resumed == json.loads(receive(base, "all.json"))
+    assert resumed["status"] == "clear" and not resumed["open_orders"]
+    assert resumed["stages"][-1]["observed_service"]["target_served"] == 1
+
+    save(base, "missing.json", names[2], [same_day])
+    miss = json.loads(receive(base, "missing.json", "--previous", checkpoint, expected=1))
+    assert miss["stages"][-1]["planned_service"]["target_served"] == 1
+    assert miss["stages"][-1]["observed_service"]["target_served"] == 0
+    assert miss["open_orders"][0]["outstanding"] == 1 and miss["open_orders"][0]["due"]
+    early = {**on_time, "received_period": names[1]}
+    save(base, "backfill.json", names[2], [same_day, early])
+    assert json.loads(receive(base, "backfill.json"))["status"] == "clear"
+    bad = base / "invalid continuation.json"
+    receive(base, "backfill.json", "--previous", checkpoint, "--output", bad, expected=2)
+    assert not bad.exists() and checkpoint.read_bytes() == preserved
+    receive(base, "close.json", "--previous", checkpoint, "--output", checkpoint, expected=2)
+    assert checkpoint.read_bytes() == preserved
 
 
 def check_budget_journey(root, run, study, template, first, second):
