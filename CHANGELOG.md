@@ -12,6 +12,16 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-01
+
+### Added
+
+- Corridor Lab chooses one minimum-cost route-capacity purchase that meets
+  every named period's service commitments under its own demand and route
+  outages. A bounded exact search uses declared whole-slot prices and limits.
+  Unattainable periods report the best available service at the purchase bounds.
+- TraceCanary follows the repository's shared 2.5.0 package version.
+
 ## [2.4.0] - 2026-11-30
 
 ### Added
@@ -1013,6 +1023,7 @@ None.
   `RELEASE-NOTES.md` or `PROGRESS.md`.
 
 [Unreleased]: https://github.com/EauDoon/operator-labs/commits/main
+[2.5.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#purchase-capacity-for-several-periods
 [2.4.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#stress-test-the-chosen-expansion
 [2.3.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#plan-the-smallest-route-expansion
 [2.2.0]: https://github.com/EauDoon/operator-labs/pull/101

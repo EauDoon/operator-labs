@@ -328,6 +328,78 @@ the verified training receipt and normalized holdout fingerprints. The period
 is operator-authored, with whole-route outages for one period and the same
 study cases and route economics as training.
 
+### Purchase fixed capacity across several periods
+
+After a chosen expansion misses a held-out commitment, a planner can use the
+same fictional study and capacity declaration, the period files, slot prices
+and route purchase limits to design one purchase for all of them. As an
+acceptance case, start with three eligible empty routes A, B and C. Each can
+gain at most one slot. A and B cost two units per slot and C costs three. One
+period closes A and one closes B. Each period needs one transaction. The
+individual cheapest plans use different two-unit routes. Buying C once must
+serve both periods for three units. A combined four-unit purchase is too
+expensive. If C cannot expand, the cheapest purchase needs one slot on each
+of A and B for four units. If every eligible route is closed in a period,
+that period must identify the unmet commitment even at the purchase bounds.
+
+For a two-route replay, create `study.json` from the built-in fictional scenario
+as above. Run `corridorlab study capacity-template study.json --output base.json`
+to give each route one existing slot and allow both routes in both cases.
+Save these bounds and prices in `prices.json`. Prices are nonnegative whole
+units in one common purchasing unit of your choice. The report's `total_cost`
+uses that unit. Its `currency` field labels the transaction objective only.
+
+```json
+{
+  "version": "corridor-lab.slot-purchase/v1",
+  "cost_per_slot": {"fictional-gui-linked-instant": 2, "fictional-gui-tokenized-deposit": 3},
+  "max_additional": {"fictional-gui-linked-instant": 1, "fictional-gui-tokenized-deposit": 1}
+}
+```
+
+Save this period as `morning.json`. Copy it to `evening.json` and change the
+closed route to `fictional-gui-tokenized-deposit`.
+
+```json
+{
+  "version": "corridor-lab.expansion-holdout/v1",
+  "demand": {"control": 2, "stress": 0},
+  "minimum_service": {"control": 2, "stress": 0},
+  "unavailable_routes": ["fictional-gui-linked-instant"]
+}
+```
+
+```text
+corridorlab study provision study.json --capacity base.json --purchase prices.json --period morning morning.json --period evening evening.json --output purchase.json
+```
+
+The unexpanded routes serve 1/2 in each period. Buying one slot on each
+route costs five units once and serves 2/2 in both periods. Each slot can
+serve again in a later period. If the tokenized-deposit purchase cap is zero,
+the morning period remains at 1/2 even at all permitted bounds. This produces
+exit 1, null cost and additions, and a per-period `at_bounds` witness.
+Restoring that bound to one reproduces the feasible purchase. Period labels
+and normalized input fingerprints let a reviewer compare reports after moving
+the files. Reordering periods has no effect.
+
+Each route has a fixed integer price per added slot and one purchase limit.
+Service eligibility, costs and currencies of the underlying transactions
+come from the study. Per-period assignments can change. The solver checks
+whole-slot purchases in order of total purchase cost, then slot count, then
+the quantity vector in sorted route-ID order. For the chosen purchase, each
+period's report shows its own service commitments, full transaction allocation
+and economic outcome. Uncommitted demand can remain unserved.
+
+Pass one to sixteen named periods. A price can range from zero to
+1,000,000,000. Existing capacity plus the permitted addition on any route is
+at most 4,096. The exact search discards quantities above what a route could
+use for its largest eligible open-period commitment. It accepts up to 4,096
+remaining purchase vectors. Multiply the vector count by the sum over periods
+of `(1 + total minimum service) × (1 + eligible case/route lanes)`. A result
+above 3,000,000 returns exit 2. Invalid inputs and output errors also return
+2. A feasible purchase returns 0. Reports use a new destination and have a
+5 MB file limit. The result covers the supplied fictional periods and prices.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`
