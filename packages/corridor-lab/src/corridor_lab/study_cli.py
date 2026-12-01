@@ -27,6 +27,7 @@ def add_commands(commands):
         "provision": "choose the cheapest fixed capacity purchase that serves every declared period",
         "budget": "compare affordable purchases by worst-case commitment coverage and total service",
         "procurement": "replay authored orders, funding releases, lead times and service in chronological order",
+        "receive": "reconcile individual delivery receipts and resume a checked receiving journal",
         "reschedule": "repair procurement timing within authorized order windows and export the native schedule",
         "holdout": "apply a frozen decision to a separately authored study",
     }
@@ -50,8 +51,11 @@ def add_commands(commands):
                 outputs.add_argument("--verify", help="verify a saved receipt against these primary inputs")
             else:
                 sub.add_argument("--output", help="new allocation report JSON")
-        if name in {"provision", "budget", "procurement", "reschedule"}:
-            if name in {"procurement", "reschedule"}:
+        if name in {"provision", "budget", "procurement", "reschedule", "receive"}:
+            if name == "receive":
+                sub.add_argument("--receipts", required=True, help="receiving cutoff and order-specific receipt records")
+                sub.add_argument("--previous", help="earlier receiving report to recompute before extending")
+            if name in {"procurement", "reschedule", "receive"}:
                 sub.add_argument("--schedule", required=True, help="chronological orders, funds and delivery leads JSON")
             if name == "budget":
                 sub.add_argument("--budget", required=True, type=int, help="integer spending limit for one fixed purchase")
@@ -108,13 +112,19 @@ def run(args):
         if args.action == "capacity-template":
             from .study_capacity import template
             result = template(study)
-        elif args.action in {"provision", "budget", "procurement", "reschedule"}:
+        elif args.action in {"provision", "budget", "procurement", "reschedule", "receive"}:
             from .study_provision import MAX_PERIODS, provision
             if len(args.period) > MAX_PERIODS or len(dict(args.period)) != len(args.period):
                 raise InputError("provide at most sixteen distinct period names")
             periods = {name: load_json(path) for name, path in args.period}
             capacity, purchase = load_json(args.capacity), load_json(args.purchase)
-            if args.action == "reschedule":
+            if args.action == "receive":
+                from .study_receiving import receive
+                prior = load_json(args.previous, max_bytes=MAX_REPORT_BYTES) if args.previous is not None else None
+                if args.previous is not None and prior is None:
+                    raise InputError("previous receiving report must be an object")
+                result = receive(study, capacity, purchase, periods, load_json(args.schedule), load_json(args.receipts), prior)
+            elif args.action == "reschedule":
                 from .study_reschedule import reschedule
                 result = reschedule(study, capacity, purchase, periods, load_json(args.schedule), load_json(args.windows))
             elif args.action == "procurement":
@@ -159,12 +169,12 @@ def run(args):
         return 0
     text = canonical_dumps(result)
     if getattr(args, "output", None) is not None:
-        limit = MAX_REPORT_BYTES if args.action in {"provision", "budget", "procurement", "reschedule"} else MAX_INPUT_BYTES
+        limit = MAX_REPORT_BYTES if args.action in {"provision", "budget", "procurement", "reschedule", "receive"} else MAX_INPUT_BYTES
         atomic_write_text(args.output, text, max_bytes=limit, replace=False)
         sys.stdout.write("created\n")
     else:
         sys.stdout.write(text)
     failure_status = {"holdout": "regression", "allocate": "shortfall", "expand": "infeasible",
                       "stress-expansion": "shortfall", "provision": "infeasible", "budget": "shortfall",
-                      "procurement": "exception", "reschedule": "infeasible"}
+                      "procurement": "exception", "reschedule": "infeasible", "receive": "exception"}
     return int(args.action in failure_status and result.get("status") == failure_status[args.action])

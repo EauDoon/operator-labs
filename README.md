@@ -108,6 +108,14 @@ schedule that clears every purchase and service commitment. It exports a
 standalone schedule that a reviewer can run through the existing procurement
 audit. [Repair and replay a late order](packages/corridor-lab/README.md#repair-an-order-schedule-within-authorized-dates).
 
+### Reconcile recorded slot deliveries
+
+Corridor Lab 2.9 matches receipts to paid procurement order lines. For each
+covered stage it compares planned and recorded service, accounts for early or
+partial deliveries, and lists open quantities. A reviewer can extend a saved
+report after verifying its historical receipts against the same primary files.
+[Reconcile a partial delivery](packages/corridor-lab/README.md#reconcile-recorded-deliveries-against-a-procurement-schedule).
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a
