@@ -140,6 +140,65 @@ def check_capacity_journey(root, run, study):
     check_expansion_journey(root, run, study, request, first, second)
     check_shared_purchase(root, run, study, request, first, second)
     check_budget_journey(root, run, study, request, first, second)
+    check_procurement_journey(root, run, study, request, first, second)
+
+
+def check_procurement_journey(root, run, study, template, first, second):
+    """Replay the same staged order with funds available before or after placement."""
+    directory = root / "stage ledger"
+    directory.mkdir()
+    (directory / "study.json").write_bytes(study.read_bytes())
+    capacity = json.loads(template.read_bytes())
+    routes = list(capacity["route_capacity"])
+    zero = dict.fromkeys(routes, 0)
+    capacity["route_capacity"] = zero
+    capacity["allowed_routes"] = {"control": [first], "stress": [second]}
+    bounds = {r: int(r in (first, second)) for r in routes}
+    terms = {"version": "corridor-lab.slot-purchase/v1", "max_additional": bounds,
+             "cost_per_slot": {r: 2 if r == second else 1 for r in routes}}
+    names = ("order", "maintenance", "service")
+    for index, name in enumerate(names):
+        promise = {"control": 0, "stress": int(index == 2)}
+        period = {"version": "corridor-lab.expansion-holdout/v1", "demand": promise,
+                  "minimum_service": promise, "unavailable_routes": [second] if index == 1 else []}
+        (directory / (name + ".json")).write_text(json.dumps(period), encoding="utf-8")
+    for name, value in (("capacity", capacity), ("terms", terms)):
+        (directory / (name + ".json")).write_text(json.dumps(value), encoding="utf-8")
+    schedule = {"version": "corridor-lab.procurement-schedule/v1",
+                "lead_periods": {r: int(r == second) for r in routes},
+                "stages": [{"period": name, "funds": 3 if i == 0 else 0, "order": bounds if i == 0 else zero}
+                           for i, name in enumerate(names)]}
+    (directory / "funded.json").write_text(json.dumps(schedule), encoding="utf-8")
+    schedule["stages"][0]["funds"] = 1
+    schedule["stages"][2]["funds"] = 2
+    (directory / "late funds.json").write_text(json.dumps(schedule), encoding="utf-8")
+
+    def replay(base, schedule_file, expected):
+        args = []
+        for name in reversed(names):
+            args.extend(("--period", name, base / (name + ".json")))
+        return json.loads(run("study", "procurement", base / "study.json", "--capacity", base / "capacity.json",
+                              "--purchase", base / "terms.json", "--schedule", base / schedule_file, *args,
+                              expected=expected))
+
+    inputs = {p.name: p.read_bytes() for p in directory.iterdir()}
+    funded = replay(directory, "funded.json", 0)
+    assert (funded["status"], funded["total_spent"], funded["ending_cash"]) == ("clear", 3, 0)
+    assert [stage["period"] for stage in funded["stages"]] == list(names)
+    order, maintenance, service = funded["stages"]
+    assert order["order_status"] == "accepted" and order["installed_by_route"][first] == 1
+    assert order["installed_by_route"][second] == 0 and maintenance["arrivals_by_route"][second] == 1
+    assert maintenance["installed_by_route"][second] == 1
+    assert service["service"]["target_served"] == 1
+
+    moved = root / "restored stage ledger"
+    directory.rename(moved)
+    assert replay(moved, "funded.json", 0) == funded
+    late = replay(moved, "late funds.json", 1)
+    assert late["status"] == "exception" and late["stages"][0]["order_status"] == "rejected"
+    assert (late["total_spent"], late["ending_cash"]) == (0, 3)
+    assert late["installed_by_route"] == zero and late["stages"][-1]["service"]["target_served"] == 0
+    assert all((moved / name).read_bytes() == raw for name, raw in inputs.items())
 
 
 def check_budget_journey(root, run, study, template, first, second):
