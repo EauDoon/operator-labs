@@ -199,6 +199,47 @@ def check_procurement_journey(root, run, study, template, first, second):
     assert (late["total_spent"], late["ending_cash"]) == (0, 3)
     assert late["installed_by_route"] == zero and late["stages"][-1]["service"]["target_served"] == 0
     assert all((moved / name).read_bytes() == raw for name, raw in inputs.items())
+    check_reschedule_journey(moved, names, run, replay)
+
+
+def check_reschedule_journey(directory, names, run, replay):
+    """Hand a repaired native schedule to a reviewer and run the original audit."""
+    schedule = json.loads((directory / "funded.json").read_bytes())
+    first, _, last = schedule["stages"]
+    first["order"], last["order"] = last["order"], first["order"]
+    (directory / "late order.json").write_text(json.dumps(schedule), encoding="utf-8")
+    windows = {"version": "corridor-lab.order-windows/v1",
+               "windows": {names[-1]: {"earliest": names[0], "latest": names[-1]}}}
+    (directory / "windows.json").write_text(json.dumps(windows), encoding="utf-8")
+    submitted = {p.name: p.read_bytes() for p in directory.iterdir()}
+
+    def repair(base, window, *extra, expected=0):
+        periods = [arg for name in reversed(names) for arg in ("--period", name, base / (name + ".json"))]
+        return run("study", "reschedule", base / "study.json", "--capacity", base / "capacity.json",
+                   "--purchase", base / "terms.json", "--schedule", base / "late order.json",
+                   "--windows", base / window, *periods, *extra, expected=expected)
+
+    assert replay(directory, "late order.json", 1)["missed_periods"] == [names[-1]]
+    result = json.loads(repair(directory, "windows.json"))
+    assert (result["status"], result["changed_batches"], result["stage_distance"]) == ("repaired", 1, 1)
+    assert result["moves"] == [{"from_period": names[-1], "to_period": names[1]}]
+    path = directory / "repaired.json"
+    repair(directory, "windows.json", "--write-schedule", path)
+    exported = path.read_bytes()
+    assert json.loads(exported) == result["proposed_schedule"]
+    repair(directory, "windows.json", "--write-schedule", path, expected=2)
+    assert path.read_bytes() == exported
+    handoff = directory.rename(directory.parent / "timing repair handoff")
+    witnessed = replay(handoff, "repaired.json", 0)
+    assert (witnessed["status"], witnessed["total_spent"], witnessed["missed_periods"]) == ("clear", 3, [])
+    assert json.loads(repair(handoff, "windows.json")) == result
+
+    (handoff / "pinned.json").write_text(json.dumps({**windows, "windows": {}}), encoding="utf-8")
+    absent = handoff / "unauthorized.json"
+    blocked = json.loads(repair(handoff, "pinned.json", "--write-schedule", absent, expected=1))
+    assert blocked["status"] == "infeasible" and blocked["proposed_schedule"] is None
+    assert not absent.exists()
+    assert all((handoff / name).read_bytes() == saved for name, saved in submitted.items())
 
 
 def check_budget_journey(root, run, study, template, first, second):

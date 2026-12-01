@@ -12,7 +12,7 @@ from .study_provision import MAX_PERIODS, PURCHASE, prepare_purchase
 SCHEDULE = "corridor-lab.procurement-schedule/v1"
 
 
-def _schedule(raw, limits, periods):
+def read_schedule(raw, limits, periods):
     item = _fields(raw, {"version", "lead_periods", "stages"}, "procurement schedule")
     if item["version"] != SCHEDULE:
         raise InputError("unsupported procurement schedule version")
@@ -36,7 +36,20 @@ def audit(study, capacity, purchase, periods, schedule):
     """Replay all-or-nothing orders using only the funds and slots available at each stage."""
     model, normalized, bounds, prices, periods = prepare_purchase(study, capacity, purchase, periods)
     limits = normalized["route_capacity"]
-    schedule = _schedule(schedule, limits, periods)
+    schedule = read_schedule(schedule, limits, periods)
+    return {
+        "report_version": "corridor-lab.procurement/v1", "study_sha256": _digest(study.document),
+        "capacity_sha256": _digest(normalized),
+        "purchase_sha256": _digest({"version": PURCHASE, "max_additional": bounds, "cost_per_slot": prices}),
+        "schedule_sha256": _digest(schedule), "lead_periods": schedule["lead_periods"],
+        "cost_per_slot": prices, "max_additional": bounds, "periods": periods,
+        "objective": model.objective, "currency": model.currency,
+        **replay_stages(model, limits, bounds, prices, periods, schedule),
+    }
+
+
+def replay_stages(model, limits, bounds, prices, periods, schedule):
+    """Replay a validated timeline using the same ledger for auditing and schedule repair."""
     leads = schedule["lead_periods"]
     committed = dict.fromkeys(limits, 0)
     installed = dict.fromkeys(limits, 0)
@@ -90,13 +103,9 @@ def audit(study, capacity, purchase, periods, schedule):
         })
 
     return {
-        "report_version": "corridor-lab.procurement/v1", "status": "exception" if rejected or missed else "clear",
-        "study_sha256": _digest(study.document), "capacity_sha256": _digest(normalized),
-        "purchase_sha256": _digest({"version": PURCHASE, "max_additional": bounds, "cost_per_slot": prices}),
-        "schedule_sha256": _digest(schedule), "lead_periods": leads, "cost_per_slot": prices, "max_additional": bounds,
-        "periods": periods, "stages": rows, "rejected_periods": rejected, "missed_periods": missed,
+        "status": "exception" if rejected or missed else "clear",
+        "stages": rows, "rejected_periods": rejected, "missed_periods": missed,
         "total_funded": total_spent + cash, "total_spent": total_spent, "ending_cash": cash,
         "committed_by_route": committed, "installed_by_route": installed,
         "pending_deliveries": [d for due in sorted(deliveries) for d in deliveries[due]],
-        "objective": model.objective, "currency": model.currency,
     }

@@ -101,6 +101,13 @@ funding releases, delivery lead times and route outages. Each period shows
 which orders cleared, which slots arrived and which commitments the available
 routes could serve. [Replay the procurement example](packages/corridor-lab/README.md#audit-a-procurement-schedule).
 
+### Repair order dates and replay the result
+
+Corridor Lab 2.8 finds the smallest authorized change to a fictional order
+schedule that clears every purchase and service commitment. It exports a
+standalone schedule that a reviewer can run through the existing procurement
+audit. [Repair and replay a late order](packages/corridor-lab/README.md#repair-an-order-schedule-within-authorized-dates).
+
 ## Architecture atlas
 
 Open [the architecture atlas](docs/atlas/index.html) in a local checkout with a
