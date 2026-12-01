@@ -2,7 +2,7 @@
 
 import sys
 
-from .canonical import InputError, MAX_INPUT_BYTES, atomic_write_text, canonical_dumps, load_json
+from .canonical import InputError, MAX_INPUT_BYTES, MAX_REPORT_BYTES, atomic_write_text, canonical_dumps, load_json
 from .study import load_design, materialize, revise, starter
 from .study_decisions import compare, replay, seal, switches
 
@@ -24,6 +24,7 @@ def add_commands(commands):
         "allocate": "allocate fictional transactions and assess a demand shock",
         "expand": "find the fewest eligible new route slots that can meet per-case service minimums",
         "stress-expansion": "test the fixed additions from a verified expansion in a held-out period",
+        "provision": "choose the cheapest fixed capacity purchase that serves every declared period",
         "holdout": "apply a frozen decision to a separately authored study",
     }
     for name, help_text in specifications.items():
@@ -46,6 +47,12 @@ def add_commands(commands):
                 outputs.add_argument("--verify", help="verify a saved receipt against these primary inputs")
             else:
                 sub.add_argument("--output", help="new allocation report JSON")
+        if name == "provision":
+            sub.add_argument("--capacity", required=True, help="original capacity plan JSON")
+            sub.add_argument("--purchase", required=True, help="per-route slot prices and purchase limits JSON")
+            sub.add_argument("--period", nargs=2, metavar=("NAME", "FILE"), action="append", required=True,
+                             help="named period JSON, repeat for each independent period")
+            sub.add_argument("--output", help="new multi-period purchase report JSON")
         if name == "capacity-template":
             sub.add_argument("--output", required=True, help="new capacity plan JSON")
         if name == "holdout":
@@ -88,6 +95,12 @@ def run(args):
         if args.action == "capacity-template":
             from .study_capacity import template
             result = template(study)
+        elif args.action == "provision":
+            from .study_provision import MAX_PERIODS, provision
+            if len(args.period) > MAX_PERIODS or len(dict(args.period)) != len(args.period):
+                raise InputError("provide at most sixteen distinct period names")
+            periods = {name: load_json(path) for name, path in args.period}
+            result = provision(study, load_json(args.capacity), load_json(args.purchase), periods)
         elif args.action in {"allocate", "expand", "stress-expansion"}:
             from .study_capacity import allocate
             shock = load_json(args.shock) if args.shock is not None else None
@@ -117,10 +130,11 @@ def run(args):
             result = seal(study, args.current, args.proposed, args.limit)
     text = canonical_dumps(result)
     if getattr(args, "output", None) is not None:
-        atomic_write_text(args.output, text, max_bytes=MAX_INPUT_BYTES, replace=False)
+        limit = MAX_REPORT_BYTES if args.action == "provision" else MAX_INPUT_BYTES
+        atomic_write_text(args.output, text, max_bytes=limit, replace=False)
         sys.stdout.write("created\n")
     else:
         sys.stdout.write(text)
     failure_status = {"holdout": "regression", "allocate": "shortfall", "expand": "infeasible",
-                      "stress-expansion": "shortfall"}
+                      "stress-expansion": "shortfall", "provision": "infeasible"}
     return int(args.action in failure_status and result.get("status") == failure_status[args.action])
