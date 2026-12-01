@@ -665,6 +665,112 @@ extra complete audits beyond the original. Each extra audit contributes the
 sum over periods of `(1 + full demand) × (1 + eligible case/route lanes)` to a
 3,000,000-unit work limit. Narrowing date windows can reduce this work.
 
+### Reconcile recorded deliveries against a procurement schedule
+
+After a schedule clears its planning audit, the receiving operator needs
+to check which paid slots actually arrived by the end of a particular stage.
+Use the study, capacity, purchase terms, periods and native schedule from
+planning, plus a fictional receiving journal. Each receipt identifies a single
+accepted order and route. A saved report lets the next reviewer check the
+previously reconciled history before recording later deliveries.
+
+An empty route orders two slots at the first stage with a one-stage lead. The
+next two stages each promise two transactions. If one slot is received when
+due and the other one stage later, the plan promises two each time but the
+receiving ledger must serve one and then two. At the earlier cutoff one
+already-paid slot is overdue. At the later cutoff the line closes, and the
+earlier missed promise is still visible. A receipt on another order of the
+same route cannot settle this line.
+
+Use the two-case built-in `study.json` and the previous examples'
+`budget-base.json`, `budget-prices.json` and `setup.json`. The tokenized-deposit
+route starts empty, is eligible for the stress case and costs two per slot.
+Save the following as `receiving-plan.json`. The order is paid in stage one,
+with two slots due in stage two.
+
+```json
+{
+  "version": "corridor-lab.procurement-schedule/v1",
+  "lead_periods": {"fictional-gui-linked-instant": 0, "fictional-gui-tokenized-deposit": 1},
+  "stages": [
+    {"period":"order","funds":4,"order":{"fictional-gui-linked-instant":0,"fictional-gui-tokenized-deposit":2}},
+    {"period":"due","funds":0,"order":{"fictional-gui-linked-instant":0,"fictional-gui-tokenized-deposit":0}},
+    {"period":"later","funds":0,"order":{"fictional-gui-linked-instant":0,"fictional-gui-tokenized-deposit":0}}
+  ]
+}
+```
+
+Save the shared service period as `need-two.json` and the first receiving
+journal as `due-receipts.json`.
+
+```json
+{"version":"corridor-lab.expansion-holdout/v1","demand":{"control":0,"stress":2},
+ "minimum_service":{"control":0,"stress":2},"unavailable_routes":[]}
+```
+
+```json
+{
+  "version":"corridor-lab.receipts/v1","through_period":"due",
+  "receipts":[{"id":"ticket-01","order_period":"order","route":"fictional-gui-tokenized-deposit",
+               "received_period":"due","quantity":1}]
+}
+```
+
+```text
+corridorlab study receive study.json --capacity budget-base.json --purchase budget-prices.json --period order setup.json --period due need-two.json --period later need-two.json --schedule receiving-plan.json --receipts due-receipts.json --output due-report.json
+```
+
+The report records four units spent, planned service of 2/2 and recorded service
+of 1/2 in `due`. Its `open_orders` lists the accepted order, its due stage, one
+unit received and one due unit outstanding. The report ends at the named cutoff.
+To receive the balance, save a cumulative journal as `later-receipts.json`.
+
+```json
+{
+  "version":"corridor-lab.receipts/v1","through_period":"later",
+  "receipts":[
+    {"id":"ticket-01","order_period":"order","route":"fictional-gui-tokenized-deposit","received_period":"due","quantity":1},
+    {"id":"ticket-02","order_period":"order","route":"fictional-gui-tokenized-deposit","received_period":"later","quantity":1}
+  ]
+}
+```
+
+```text
+corridorlab study receive study.json --capacity budget-base.json --purchase budget-prices.json --period order setup.json --period due need-two.json --period later need-two.json --schedule receiving-plan.json --receipts later-receipts.json --previous due-report.json --output later-report.json
+```
+
+The open order now closes, and the later stage serves 2/2. The earlier missed
+promise stays in the history. In each covered stage, `due_short_by_route` adds
+up outstanding quantities on individually due lines. A receipt for a different
+accepted order can contribute to service, but the earlier balance remains
+outstanding. The `credits` list gives each ticket's stage offset from its
+own agreed date. Early, on-time and late deliveries have negative, zero and
+positive offsets. If a route is closed, recorded slots remain installed and can
+serve after it reopens. Approved orders keep their original cash and cap usage.
+
+The cutoff declares that the journal covers every named stage up to and
+including `through_period`. The journal can contain up to 4,096 distinct
+receipt IDs. Each ticket declares 1 to 4,096 whole slots on one accepted
+order and route. Split deliveries use distinct IDs. The command rejects
+duplicate IDs, quantities exceeding a specific line, receipts before order
+acceptance or beyond the cutoff, and references to rejected orders. It also
+accepts a native schedule exported by `study reschedule`.
+
+For continuation, retain the previous report and the original primary files.
+The command recomputes that report from the new journal's historical prefix
+and the same study, capacity, terms, schedule and period data. Moving files and
+reordering receipt records is supported. Changing an earlier record, adding a
+backdated receipt, regressing the cutoff, altering the previous result or
+changing a bound input returns exit 2. Repeating the identical cutoff and
+journal reproduces the same report. The fingerprints and replay establish consistency of the declared records.
+
+Exit 0 means all covered commitments were met, all submitted orders were accepted
+and no due line fell short in the covered history. Exit 1 saves a completed
+report with one or more exceptions, including an earlier exception that has
+since been resolved. Exit 2 leaves no new report. Outputs are create-only.
+Primary inputs retain the 1 MB limit. A saved report and its continuation
+input both support up to 5 MB.
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`

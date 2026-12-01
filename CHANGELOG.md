@@ -12,6 +12,16 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-01
+
+### Added
+
+- Corridor Lab reconciles individually identified receiving records with their
+  accepted procurement orders. Reports cover an explicit cutoff, compare
+  promised and recorded service, and show partial or overdue order lines.
+  An earlier report can be replayed before extending the receiving history.
+- TraceCanary follows the repository's shared 2.9.0 package version.
+
 ## [2.8.0] - 2026-12-01
 
 ### Added
@@ -1053,6 +1063,7 @@ None.
   `RELEASE-NOTES.md` or `PROGRESS.md`.
 
 [Unreleased]: https://github.com/EauDoon/operator-labs/commits/main
+[2.9.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#reconcile-recorded-slot-deliveries
 [2.8.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#repair-order-dates-and-replay-the-result
 [2.7.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#audit-actual-purchase-timing
 [2.6.0]: https://github.com/EauDoon/operator-labs/blob/main/README.md#compare-service-commitments-within-a-budget
