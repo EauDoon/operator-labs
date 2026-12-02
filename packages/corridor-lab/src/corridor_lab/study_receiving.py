@@ -112,7 +112,13 @@ def _report(model, limits, periods, schedule, planned, bindings, through, events
 
 def receive(study, capacity, purchase, periods, schedule, journal, previous=None):
     """Certify a declared receiving cutoff with optional recomputation of an earlier handoff."""
-    model, normalized, bounds, prices, periods = prepare_purchase(study, capacity, purchase, periods)
+    prepared = prepare_purchase(study, capacity, purchase, periods)
+    return receive_prepared(study, prepared, schedule, journal, previous)
+
+
+def receive_prepared(study, prepared, schedule, journal, previous=None):
+    """Reconcile using the same validated inputs as the downstream inspection ledger."""
+    model, normalized, bounds, prices, periods = prepared
     limits = normalized["route_capacity"]
     schedule = read_schedule(schedule, limits, periods)
     indices = {s["period"]: i for i, s in enumerate(schedule["stages"])}
