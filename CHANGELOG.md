@@ -12,6 +12,10 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+### Added
+
+- Corridor Lab can apply ticket-specific inspection holds and releases to a verified receiving handoff, recompute usable service, and resume from an earlier inspection report.
+
 ## [2.9.0] - 2026-12-01
 
 ### Added

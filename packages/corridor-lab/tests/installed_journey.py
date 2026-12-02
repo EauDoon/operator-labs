@@ -288,6 +288,40 @@ def check_receiving_journey(directory, names, run):
     assert not bad.exists() and checkpoint.read_bytes() == preserved
     receive(base, "close.json", "--previous", checkpoint, "--output", checkpoint, expected=2)
     assert checkpoint.read_bytes() == preserved
+    check_inspection_journey(base, names, run, receive, save, same_day, early)
+
+
+def check_inspection_journey(base, names, run, receive, save, instant, early):
+    """Carry a held ticket through a closed stage and release it before service."""
+    save(base, "physical-mid.json", names[1], [instant, early])
+    receive(base, "physical-mid.json", "--output", base / "physical-mid.report")
+    receive(base, "backfill.json", "--previous", base / "physical-mid.report", "--output", base / "physical-end.report")
+    hold = {"id": "hold-b", "period": names[1], "receipt_id": early["id"], "action": "hold", "quantity": 1}
+    release = {**hold, "id": "release-b", "period": names[2], "action": "release"}
+
+    def inspect(folder, physical_file, through, actions, *extra, expected=0):
+        journal = {"version": "corridor-lab.inspections/v1", "through_period": through, "actions": actions}
+        (folder / "inspection.json").write_text(json.dumps(journal), encoding="utf-8")
+        periods = [arg for name in reversed(names) for arg in ("--period", name, folder / (name + ".json"))]
+        return run("study", "inspect", folder / "study.json", "--capacity", folder / "capacity.json",
+                   "--purchase", folder / "terms.json", "--schedule", folder / "repaired.json", *periods,
+                   "--receiving", folder / physical_file, "--inspections", folder / "inspection.json",
+                   *extra, expected=expected)
+
+    inspect(base, "physical-mid.report", names[1], [hold], "--output", base / "settled.json")
+    moved = base.rename(base.parent / "restored inspection")
+    settled = moved / "settled.json"
+    saved = {p: p.read_bytes() for p in (settled, moved / "physical-mid.report", moved / "physical-end.report")}
+    withheld = json.loads(inspect(moved, "physical-end.report", names[2], [hold], "--previous", settled, expected=1))
+    assert withheld["held_by_receipt"] == {early["id"]: 1} and withheld["reduced_commitment_periods"] == [names[2]]
+    result = json.loads(inspect(moved, "physical-end.report", names[2], [release, hold], "--previous", settled))
+    assert result == json.loads(inspect(moved, "physical-end.report", names[2], [hold, release]))
+    assert result["stages"][-1]["usable_service"]["target_served"] == 1 and result["held_by_receipt"] == {}
+    bad = moved / "bad-inspection.json"
+    inspect(moved, "physical-end.report", names[2], [], "--previous", settled, "--output", bad, expected=2)
+    inspect(moved, "physical-end.report", names[2], [hold, {**release, "receipt_id": instant["id"]}],
+            "--output", bad, expected=2)
+    assert not bad.exists() and all(p.read_bytes() == v for p, v in saved.items())
 
 
 def check_budget_journey(root, run, study, template, first, second):
