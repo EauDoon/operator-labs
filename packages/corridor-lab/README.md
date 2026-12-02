@@ -771,6 +771,67 @@ since been resolved. Exit 2 leaves no new report. Outputs are create-only.
 Primary inputs retain the 1 MB limit. A saved report and its continuation
 input both support up to 5 MB.
 
+### Inspect received capacity before putting it into service
+
+A receiving ticket records a declared arrival. An inspection can temporarily hold
+some of that ticket's slots and release them in a later stage. Start with the
+native receiving report and the same fictional study, capacity, terms, periods
+and schedule. The inspection command verifies the receiving report against those
+inputs before applying any holds. It preserves purchase and receiving history.
+
+For example, in the receiving walkthrough above, `due-report.json` has one
+delivered slot on ticket `ticket-01`. If that slot is held upon arrival, the
+due stage can serve zero of two promised transactions. Save `due-inspection.json`:
+
+```json
+{"version":"corridor-lab.inspections/v1","through_period":"due","actions":[
+  {"id":"check-1","period":"due","receipt_id":"ticket-01","action":"hold","quantity":1}
+]}
+```
+
+```text
+corridorlab study inspect study.json --capacity budget-base.json --purchase budget-prices.json --period order setup.json --period due need-two.json --period later need-two.json --schedule receiving-plan.json --receiving due-report.json --inspections due-inspection.json --output inspected-due.json
+```
+
+To release the slot in the later stage when the second slot also arrives, save
+`later-inspection.json` with both actions and use the later receiving handoff:
+
+```json
+{"version":"corridor-lab.inspections/v1","through_period":"later","actions":[
+  {"id":"check-1","period":"due","receipt_id":"ticket-01","action":"hold","quantity":1},
+  {"id":"check-2","period":"later","receipt_id":"ticket-01","action":"release","quantity":1}
+]}
+```
+
+```text
+corridorlab study inspect study.json --capacity budget-base.json --purchase budget-prices.json --period order setup.json --period due need-two.json --period later need-two.json --schedule receiving-plan.json --receiving later-report.json --inspections later-inspection.json --previous inspected-due.json --output inspected-later.json
+```
+
+The final report shows two usable slots, an empty `held_by_receipt`, and two
+transactions served in the last stage. The due stage still records zero served
+after inspection and one served before inspection. `reduced_commitment_periods`
+identifies stages where holds reduced the number of promised transactions
+served. `missed_periods` includes every stage with a usable-service shortfall.
+`receiving_exception_periods` carries forward shortfalls and rejected orders
+from the physical receiving ledger. A positive hold can remain open on a clear
+report if all obligations were met.
+
+The two journals must cover the same cutoff. Up to 4,096 unique inspection
+actions can each move 1–4,096 slots on a single known receipt, at or after its
+arrival. Multiple holds or multiple releases on one ticket in the same stage
+are additive. Opposing actions on that ticket require distinct stages. Only
+slots held on that ticket can be released. Baseline slots stay available, and
+route closures and case guardrails still constrain service. Each stage applies
+arrivals and inspections before allocating service.
+
+All filenames can change after a handoff. An optional earlier inspection
+report binds its primary inputs, receipt history, inspection actions and
+outcomes through that cutoff. Reordered records replay identically. A change
+to settled history, an invalid balance or a conflicting output path returns
+exit 2. Exit 1 writes a valid report with a missed commitment or receiving
+exception. Exit 0 writes a clear report.
+
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`
