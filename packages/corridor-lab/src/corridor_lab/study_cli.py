@@ -27,6 +27,7 @@ def add_commands(commands):
         "provision": "choose the cheapest fixed capacity purchase that serves every declared period",
         "budget": "compare affordable purchases by worst-case commitment coverage and total service",
         "procurement": "replay authored orders, funding releases, lead times and service in chronological order",
+        "clearance": "compare proposed future releases from a verified inspection checkpoint",
         "inspect": "assess usable capacity after ticket-specific inspection holds and releases",
         "receive": "reconcile individual delivery receipts and resume a checked receiving journal",
         "reschedule": "repair procurement timing within authorized order windows and export the native schedule",
@@ -52,15 +53,21 @@ def add_commands(commands):
                 outputs.add_argument("--verify", help="verify a saved receipt against these primary inputs")
             else:
                 sub.add_argument("--output", help="new allocation report JSON")
-        if name in {"provision", "budget", "procurement", "reschedule", "receive", "inspect"}:
-            if name == "inspect":
+        if name in {"provision", "budget", "procurement", "reschedule", "receive", "inspect", "clearance"}:
+            if name in {"inspect", "clearance"}:
                 sub.add_argument("--receiving", required=True, help="native receiving report for this cutoff")
                 sub.add_argument("--inspections", required=True, help="cumulative ticket hold and release journal")
-                sub.add_argument("--previous", help="earlier inspection report to verify before extending")
+                if name == "inspect":
+                    sub.add_argument("--previous", help="earlier inspection report to verify before extending")
+                else:
+                    sub.add_argument("--checkpoint", required=True, help="settled inspection report at the cutoff")
+                    sub.add_argument("--rules", required=True, help="ticket authorizations and shared stage budgets")
+                    sub.add_argument("--left", required=True, help="first hypothetical clearance plan")
+                    sub.add_argument("--right", required=True, help="second hypothetical clearance plan")
             if name == "receive":
                 sub.add_argument("--receipts", required=True, help="receiving cutoff and order-specific receipt records")
                 sub.add_argument("--previous", help="earlier receiving report to recompute before extending")
-            if name in {"procurement", "reschedule", "receive", "inspect"}:
+            if name in {"procurement", "reschedule", "receive", "inspect", "clearance"}:
                 sub.add_argument("--schedule", required=True, help="chronological orders, funds and delivery leads JSON")
             if name == "budget":
                 sub.add_argument("--budget", required=True, type=int, help="integer spending limit for one fixed purchase")
@@ -117,13 +124,19 @@ def run(args):
         if args.action == "capacity-template":
             from .study_capacity import template
             result = template(study)
-        elif args.action in {"provision", "budget", "procurement", "reschedule", "receive", "inspect"}:
+        elif args.action in {"provision", "budget", "procurement", "reschedule", "receive", "inspect", "clearance"}:
             from .study_provision import MAX_PERIODS, provision
             if len(args.period) > MAX_PERIODS or len(dict(args.period)) != len(args.period):
                 raise InputError("provide at most sixteen distinct period names")
             periods = {name: load_json(path) for name, path in args.period}
             capacity, purchase = load_json(args.capacity), load_json(args.purchase)
-            if args.action == "inspect":
+            if args.action == "clearance":
+                from .study_clearance import compare_clearance
+                result = compare_clearance(study, capacity, purchase, periods, load_json(args.schedule),
+                                           load_json(args.receiving, max_bytes=MAX_REPORT_BYTES),
+                                           load_json(args.inspections), load_json(args.checkpoint, max_bytes=MAX_REPORT_BYTES),
+                                           load_json(args.rules), load_json(args.left), load_json(args.right))
+            elif args.action == "inspect":
                 from .canonical import require_object
                 from .study_inspection import inspect_receipts
                 receiving = load_json(args.receiving, max_bytes=MAX_REPORT_BYTES)
@@ -182,7 +195,7 @@ def run(args):
         return 0
     text = canonical_dumps(result)
     if getattr(args, "output", None) is not None:
-        limit = MAX_REPORT_BYTES if args.action in {"provision", "budget", "procurement", "reschedule", "receive", "inspect"} else MAX_INPUT_BYTES
+        limit = MAX_REPORT_BYTES if args.action in {"provision", "budget", "procurement", "reschedule", "receive", "inspect", "clearance"} else MAX_INPUT_BYTES
         atomic_write_text(args.output, text, max_bytes=limit, replace=False)
         sys.stdout.write("created\n")
     else:

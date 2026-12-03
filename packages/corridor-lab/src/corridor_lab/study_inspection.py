@@ -42,6 +42,11 @@ def _actions(raw, dates, tickets):
 def inspect_receipts(study, capacity, purchase, periods, schedule, receiving, journal, previous=None):
     """Replay the receiving record, then apply partial holds to individual receipt balances."""
     prepared = prepare_purchase(study, capacity, purchase, periods)
+    return inspect_prepared(study, prepared, schedule, receiving, journal, previous)
+
+
+def inspect_prepared(study, prepared, schedule, receiving, journal, previous=None):
+    """Reconcile ticket balances using already validated study and period inputs."""
     model, normalized, _, _, periods = prepared
     limits = normalized["route_capacity"]
     receiving = require_object(receiving, "receiving handoff")

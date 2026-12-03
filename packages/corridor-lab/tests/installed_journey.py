@@ -323,6 +323,35 @@ def check_inspection_journey(base, names, run, receive, save, instant, early):
             "--output", bad, expected=2)
     assert not bad.exists() and all(p.read_bytes() == v for p, v in saved.items())
 
+    # Compare two prospective release policies from the earlier, settled observation.
+    actual = {"version": "corridor-lab.inspections/v1", "through_period": names[1], "actions": [hold]}
+    rules = {"version": "corridor-lab.clearance-rules/v1", "stage_limits": {names[2]: 1},
+             "tickets": {early["id"]: {"earliest": names[2], "maximum": 1}}}
+    left = {"version": "corridor-lab.clearance-plan/v1", "releases": {names[2]: {early["id"]: 1}}}
+    right = {**left, "releases": {}}
+    for file, doc in (("actual", actual), ("rules", rules), ("left", left), ("right", right)):
+        (moved / file).write_text(json.dumps(doc), encoding="utf-8")
+
+    def compare(folder, *extra, expected=0):
+        periods = [arg for n in names for arg in ("--period", n, folder / (n + ".json"))]
+        return run("study", "clearance", folder / "study.json", "--capacity", folder / "capacity.json",
+                   "--purchase", folder / "terms.json", "--schedule", folder / "repaired.json", *periods,
+                   "--receiving", folder / "physical-mid.report", "--inspections", folder / "actual",
+                   "--checkpoint", folder / "settled.json", "--rules", folder / "rules",
+                   "--left", folder / "left", "--right", folder / "right", *extra, expected=expected)
+
+    compare(moved, "--output", moved / "decision")
+    peer = moved.rename(moved.parent / "peer decision")
+    decision = json.loads((peer / "decision").read_bytes())
+    assert decision == json.loads(compare(peer))
+    assert decision["relation"] == "left_dominates"
+    assert [decision[a]["total_commitments_served"] for a in ("no_release", "left", "right")] == [0, 1, 0]
+    rules["stage_limits"][names[2]] = 0
+    (peer / "rules").write_text(json.dumps(rules), encoding="utf-8")
+    compare(peer, "--output", peer / "invalid", expected=2)
+    assert not (peer / "invalid").exists()
+    assert (peer / "settled.json").read_bytes() == saved[settled]
+
 
 def check_budget_journey(root, run, study, template, first, second):
     """Compare service to each promised group under a single spending limit."""
