@@ -832,6 +832,53 @@ exit 2. Exit 1 writes a valid report with a missed commitment or receiving
 exception. Exit 0 writes a clear report.
 
 
+### Compare proposed releases from an inspection cutoff
+
+Use `study clearance` before deciding which held ticket to clear in the next
+stage. It replays the original receiving and inspection inputs and checks the
+saved inspection report. Both proposals start with that same physical stock and
+those same holds. Later orders or unrecorded receipts contribute zero new slots.
+The original future demand, service promises, eligibility and route closures apply.
+
+In the inspection example, `ticket-01` is held at the end of `due`. One slot
+can be reviewed in `later`. Save these as `rules.json`, `release.json` and
+`defer.json`, respectively.
+
+```json
+{"version":"corridor-lab.clearance-rules/v1","stage_limits":{"later":1},
+ "tickets":{"ticket-01":{"earliest":"later","maximum":1}}}
+```
+
+```json
+{"version":"corridor-lab.clearance-plan/v1","releases":{"later":{"ticket-01":1}}}
+```
+
+```json
+{"version":"corridor-lab.clearance-plan/v1","releases":{}}
+```
+
+```text
+corridorlab study clearance study.json --capacity budget-base.json --purchase budget-prices.json --period order setup.json --period due need-two.json --period later need-two.json --schedule receiving-plan.json --receiving due-report.json --inspections due-inspection.json --checkpoint inspected-due.json --rules rules.json --left release.json --right defer.json --output comparison.json
+```
+
+Releasing the ticket serves one of two future promises. Deferring serves zero.
+Both proposals exclude the second delivery, which had yet to arrive at the cutoff.
+The comparison leaves the actual inspection journal intact. To record a completed
+release later, use the ordinary receiving and inspection workflows.
+
+Every future scheduled stage needs a limit of 0–4,096 units. Unused review
+capacity expires each stage. An omitted ticket stays held. A ticket's maximum
+is cumulative and cannot exceed its held balance. A release must follow the
+cutoff and respect its earliest authorized stage. Released slots remain usable
+in subsequent open stages. The report lists commitment coverage per case per
+stage under both plans and under no release. One plan dominates when it covers
+at least as many commitments for every case and stage and strictly more for
+at least one. If each leads somewhere, the result is a tradeoff. Equivalent
+means their commitment counts agree throughout, even if their balances differ.
+Any valid comparison returns exit 0. Invalid evidence, unauthorized proposals
+or an exhausted horizon return exit 2 before creating an output.
+
+
 ## Inspect declared cost, timing, and loss
 
 These commands require embedded routes. Use `corridorlab init --output scenario.json`
