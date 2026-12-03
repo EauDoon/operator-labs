@@ -65,7 +65,8 @@ jobs:
       - name: Install Corridor Lab
         run: python -m pip install --no-deps .
       - name: Build portable GUI
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name CorridorLab --paths src CorridorLab.pyw
+        # Keep binary processing independent of an ambient UPX install.
+        run: pyinstaller --noupx --noconfirm --clean --onefile --windowed --name CorridorLab --paths src CorridorLab.pyw
       - name: Smoke-test the built executable (headless)
         run: python -c "import subprocess; subprocess.run([r'dist/CorridorLab.exe', '--smoke-test'], check=True, timeout=60)"
       - name: Write artifact hash
