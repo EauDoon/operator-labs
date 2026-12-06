@@ -34,6 +34,7 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 PACKAGES = {"corridor-lab": "corridor_lab", "tracecanary": "tracecanary"}
@@ -140,6 +141,11 @@ def changelog_problems(changelog: Changelog) -> list[str]:
                 continue
             if section.date is None:
                 problems.append(f"CHANGELOG.md:{section.line}: section [{section.name}] needs a ' - YYYY-MM-DD' release date")
+            else:
+                try:
+                    date.fromisoformat(section.date)
+                except ValueError:
+                    problems.append(f"CHANGELOG.md:{section.line}: section [{section.name}] has invalid release date {section.date}")
             key = _version_key(section.name)
             if previous is not None and key >= previous:
                 problems.append(f"CHANGELOG.md:{section.line}: section [{section.name}] is out of descending order")
