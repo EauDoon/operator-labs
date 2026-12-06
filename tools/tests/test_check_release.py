@@ -181,6 +181,16 @@ class CheckReleaseTests(unittest.TestCase):
         self.tree.edit_changelog("## [0.2.0] - 2026-09-10", "## [0.2.0]")
         self.assert_fails("section [0.2.0] needs a ' - YYYY-MM-DD' release date")
 
+    def test_release_date_must_exist_in_the_calendar(self) -> None:
+        self.tree.edit_changelog("2026-09-10", "2024-02-29")
+        tag = ("--tag", "corridor-lab-v0.2.0")
+        self.assertEqual(self.run_main(*tag)[0], check_release.EXIT_OK)
+        for invalid in ("2026-02-29", "2026-13-45"):
+            self.tree.edit_changelog("2024-02-29", invalid)
+            with self.subTest(date=invalid):
+                self.assert_fails(f"invalid release date {invalid}", *tag)
+            self.tree.edit_changelog(invalid, "2024-02-29")
+
     def test_print_version_and_usage_errors(self) -> None:
         status, output, error = self.run_main("--print-version", "tracecanary")
         self.assertEqual((status, output, error), (0, "0.2.0\n", ""))
