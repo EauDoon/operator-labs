@@ -188,7 +188,10 @@ def repository_problems(root: Path) -> list[str]:
             project = metadata.get("project", {})
             if "version" in project:
                 problems.append(f"{package}: pyproject.toml declares a static version; use dynamic = [\"version\"]")
-            if "version" not in project.get("dynamic", []):
+            dynamic = project.get("dynamic", [])
+            if not isinstance(dynamic, list) or not all(isinstance(field, str) for field in dynamic):
+                problems.append(f"{package}: project.dynamic must be an array of strings")
+            elif "version" not in dynamic:
                 problems.append(f"{package}: pyproject.toml must list \"version\" in project.dynamic")
             attr = metadata.get("tool", {}).get("setuptools", {}).get("dynamic", {}).get("version", {}).get("attr")
             if attr != f"{module}.__version__":
