@@ -155,6 +155,14 @@ class CheckReleaseTests(unittest.TestCase):
         self.assertIn("tracecanary: pyproject.toml declares a static version", error)
         self.assertIn('version must be {attr = "tracecanary.__version__"}', error)
 
+    def test_dynamic_version_requires_an_array_of_field_names(self) -> None:
+        path = self.tree.root / "packages" / "tracecanary" / "pyproject.toml"
+        valid = path.read_text(encoding="utf-8")
+        for value in ('"version"', '["version", 7]', '42', '{version = true}'):
+            with self.subTest(value=value):
+                path.write_text(valid.replace('["version"]', value), encoding="utf-8")
+                self.assert_fails("tracecanary: project.dynamic must be an array of strings")
+
     def test_license_drift_fails_but_line_endings_do_not(self) -> None:
         crlf = self.tree.root / "packages" / "corridor-lab" / "LICENSE"
         crlf.write_bytes(LICENSE_TEXT.replace("\n", "\r\n").encode("utf-8"))
