@@ -65,3 +65,16 @@ A missing file, ambiguous checksum list, changed digest or disagreement with
 the earlier receipt exits 1 and reports the problem on stderr. The receipt
 checks file identity. Establish build provenance from the workflow run and
 record Windows interaction separately.
+
+To identify which files changed between two deliveries of the same package
+and version, use the earlier receipt with the second download:
+
+```text
+python tools/verify_release_artifacts.py corridor-lab 2.9.0 --portable second/windows --dist second/python --compare candidate-receipt.json
+```
+
+The verifier checks the second delivery against its sidecars first. It prints
+each filename with its previous and current byte count and SHA-256, and marks
+each file `changed` or `unchanged`. Exit 0 means the comparison completed,
+including when files changed. Use `--expect` when identical bytes are required.
+A partial or incompatible receipt or a failed file check exits 1 with no report.

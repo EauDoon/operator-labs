@@ -76,14 +76,48 @@ def unique_fields(pairs: list) -> dict:
     return fields
 
 
+def compare_receipt(current: dict, previous: dict) -> dict:
+    if (not isinstance(previous, dict) or previous.keys() != current.keys()
+            or any(previous[key] != current[key] for key in ("format", "package", "version"))):
+        raise ValueError("Saved receipt must describe the same package, version and receipt format.")
+    names = {artifact["name"] for artifact in current["artifacts"]}
+    rows = previous["artifacts"]
+    if not isinstance(rows, list) or len(rows) != len(names):
+        raise ValueError("Saved receipt must contain all three artifacts.")
+    baseline = {}
+    for row in rows:
+        if (not isinstance(row, dict) or row.keys() != {"name", "bytes", "sha256"}
+                or not isinstance(row["name"], str) or row["name"] not in names or row["name"] in baseline
+                or type(row["bytes"]) is not int or row["bytes"] < 0
+                or not isinstance(row["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"])):
+            raise ValueError("Saved receipt includes an invalid or duplicate artifact.")
+        baseline[row["name"]] = {"bytes": row["bytes"], "sha256": row["sha256"]}
+
+    artifacts = []
+    for row in current["artifacts"]:
+        old = baseline[row["name"]]
+        new = {"bytes": row["bytes"], "sha256": row["sha256"]}
+        if old["sha256"] == new["sha256"] and old["bytes"] != new["bytes"]:
+            raise ValueError("Saved receipt gives a conflicting length for the same digest.")
+        artifacts.append({"name": row["name"], "status": "unchanged" if old == new else "changed",
+                          "previous": old, "current": new})
+    return {"format": "operator-labs-artifact-comparison/v1", "package": current["package"],
+            "version": current["version"], "artifacts": artifacts}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", choices=LAUNCHERS)
     parser.add_argument("version", help="numeric release version, for example 2.9.0")
     parser.add_argument("--portable", type=Path, required=True, help="directory with the Windows ZIP and its .sha256 sidecar")
     parser.add_argument("--dist", type=Path, required=True, help="directory with the wheel, source distribution and SHA256SUMS")
-    parser.add_argument("--expect", type=Path, help="also match an independently saved JSON receipt")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--expect", type=Path, help="also match an independently saved JSON receipt")
+    mode.add_argument("--compare", type=Path, action="append", metavar="RECEIPT",
+                      help="report changes from one saved receipt for the same package and version")
     args = parser.parse_args()
+    if args.compare and len(args.compare) != 1:
+        parser.error("--compare takes one saved receipt")
     try:
         receipt = make_receipt(args.package, args.version, args.portable, args.dist)
         if args.expect is not None:
@@ -91,6 +125,9 @@ def main() -> int:
             # Comparing serialized values also distinguishes JSON booleans from integer sizes.
             if json.dumps(expected, sort_keys=True) != json.dumps(receipt, sort_keys=True):
                 raise ValueError("Files differ from the independently saved receipt.")
+        elif args.compare is not None:
+            previous = json.loads(read_small(args.compare[0]), object_pairs_hook=unique_fields)
+            receipt = compare_receipt(receipt, previous)
     except (OSError, ValueError, RecursionError) as exc:
         print(f"Artifact verification failed: {exc}", file=sys.stderr)
         return 1

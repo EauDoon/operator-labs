@@ -84,3 +84,48 @@ class ArtifactReceiptTests(unittest.TestCase):
         sums.write_text(text, encoding="ascii")
         (self.dist / records[2]["name"]).unlink()
         self.assert_refused(self.call("tracecanary"), records[2]["name"])
+
+    def test_compare_builds_attributes_only_the_replaced_payload(self):
+        records = self.make_files("corridor-lab")
+        previous = self.root / "previous.json"
+        previous.write_text(self.call().stdout, encoding="utf-8")
+        before = previous.read_bytes()
+        same = self.call("corridor-lab", "2.9.0", "--compare", previous)
+        self.assertEqual(same.returncode, 0, same.stderr)
+        self.assertEqual([r["status"] for r in json.loads(same.stdout)["artifacts"]], ["unchanged"] * 3)
+
+        wheel = self.dist / records[1]["name"]
+        wheel.write_bytes(b"X" * records[1]["bytes"])
+        self.assert_refused(self.call("corridor-lab", "2.9.0", "--compare", previous), wheel.name)
+        changed_hash = hashlib.sha256(wheel.read_bytes()).hexdigest()
+        sums = self.dist / "SHA256SUMS"
+        sums.write_text(sums.read_text().replace(records[1]["sha256"], changed_hash), encoding="ascii")
+        self.assert_refused(self.call("corridor-lab", "2.9.0", "--expect", previous), "saved receipt")
+        comparison = self.call("corridor-lab", "2.9.0", "--compare", previous)
+        self.assertEqual(comparison.returncode, 0, comparison.stderr)
+        report = json.loads(comparison.stdout)
+        self.assertEqual((report["format"], report["package"], report["version"]),
+                         ("operator-labs-artifact-comparison/v1", "corridor-lab", "2.9.0"))
+        for i, row in enumerate(report["artifacts"]):
+            measured = {"bytes": records[i]["bytes"], "sha256": records[i]["sha256"]}
+            self.assertEqual(row, {"name": records[i]["name"], "status": "changed" if i == 1 else "unchanged",
+                                   "previous": measured, "current": {**measured, "sha256": changed_hash} if i == 1 else measured})
+        self.assertEqual(previous.read_bytes(), before)
+
+    def test_compare_requires_a_complete_matching_receipt(self):
+        self.make_files("tracecanary")
+        original = json.loads(self.call("tracecanary").stdout)
+        previous = self.root / "previous.json"
+        for field, replacement in (("package", "corridor-lab"), ("version", "2.8.0"), ("format", "unknown"),
+                                   ("artifacts", original["artifacts"][:2]),
+                                   ("artifacts", [original["artifacts"][0]] * 3),
+                                   ("artifacts", [dict(row, bytes=True) for row in original["artifacts"]]),
+                                   ("artifacts", [dict(row, sha256="invalid") for row in original["artifacts"]])):
+            with self.subTest(field=field, replacement=replacement):
+                previous.write_text(json.dumps({**original, field: replacement}), encoding="utf-8")
+                self.assert_refused(self.call("tracecanary", "2.9.0", "--compare", previous), "receipt")
+        previous.write_text(json.dumps({**original, "artifacts": original["artifacts"][::-1]}), encoding="utf-8")
+        self.assertEqual(self.call("tracecanary", "2.9.0", "--compare", previous).returncode, 0)
+        duplicate = self.call("tracecanary", "2.9.0", "--compare", self.root / "missing.json", "--compare", previous)
+        self.assertEqual((duplicate.returncode, duplicate.stdout), (2, ""))
+        self.assertIn("one saved receipt", duplicate.stderr)
