@@ -182,6 +182,33 @@ class RobustnessBudgetTests(unittest.TestCase):
 
 
 class TargetingCliTests(unittest.TestCase):
+    def test_gate_checks_each_named_route_across_all_scenarios(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            a, b, output = root / "a.json", root / "b.json", root / "report.csv"
+            shared, partial = route("fictional-shared"), route("fictional-partial")
+            a.write_text(json.dumps(scenario(routes=[shared, partial])), encoding="utf-8")
+            second = scenario(routes=[shared])
+            b.write_text(json.dumps(second), encoding="utf-8")
+            args = ["robustness-review", str(a), str(b), "--constraint", "probability_by_deadline_at_least=0.8",
+                    "--output", str(output)]
+            with redirect_stderr(StringIO()) as errors:
+                self.assertEqual(cli_main([*args, "--require-route", "fictional-shared"]), 0)
+                self.assertEqual(cli_main([*args, "--require-route", "fictional-shared",
+                                          "--require-route", "fictional-partial"]), 1)
+                self.assertIn("1 of 2 scenarios", errors.getvalue())
+            self.assertIn("first_failing_scenario", output.read_text(encoding="utf-8"))
+            second["transaction"]["deadline_hours"] = "0.1"
+            b.write_text(json.dumps(second), encoding="utf-8")
+            with redirect_stderr(StringIO()) as errors:
+                self.assertEqual(cli_main([*args, "--require-route", "fictional-shared"]), 1)
+                self.assertIn("failed a constraint", errors.getvalue())
+                before = output.read_bytes()
+                for selected in (["fictional-missing"], ["fictional-shared", "fictional-shared"]):
+                    flags = [token for item in selected for token in ("--require-route", item)]
+                    self.assertEqual(cli_main([*args, *flags]), 2)
+                    self.assertEqual(output.read_bytes(), before)
+
     def test_oversized_robustness_input_is_refused_before_any_path_or_scenario_work(self):
         for count in (65, 80):
             with self.subTest(count=count), patch("corridor_lab.cli._protect_report_inputs") as paths, \
