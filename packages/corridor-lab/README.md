@@ -1097,6 +1097,8 @@ Inside a project, `corridorlab project add-variant DIR --variant tight --changes
 
 `corridorlab robustness-review a.json b.json ... --constraint "..."` reviews constraint satisfaction across two or more supplied scenarios. Routes are reported per scenario with observed values, and each route's first failing scenario is named. Summary rows give the evaluated and supplied scenario counts. A failure stays false even when coverage is partial; without a failure, partial coverage is unknown (JSON null), not a pass. Scenarios must share currencies, precisions, and rounding. Scenarios are declared cases, not forecasts, and no completeness claim is implied. Both commands support all tabular formats and protected `--output` paths. In the desktop Investigate tab, **Target Search** covers declared candidates and **Robustness Across Project Scenarios** uses the project's base scenario and derived variants as the declared case set.
 
+For an automated route decision, add `--require-route ROUTE_ID` once per required route. Exit 0 means every named route met all constraints in all supplied scenarios. A failing or partially covered route exits 1 and the command still writes the full report. An unknown or repeated route ID exits 2 before writing output.
+
 ## Start outside a checkout
 
 After installation, `corridorlab init --output fictional.json` creates a complete, deterministic synthetic scenario with two embedded routes. It refuses an existing file and requires an existing parent directory. Then run `corridorlab evaluate fictional.json`, `corridorlab transaction-sweep fictional.json --parameter volume_per_period --values 10,100,1000`, or open the file in the GUI. This starter does not fetch data or require repository fixtures.

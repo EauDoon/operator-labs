@@ -268,6 +268,8 @@ def build_parser() -> argparse.ArgumentParser:
     robustness = commands.add_parser("robustness-review", help="review constraint satisfaction across declared scenarios")
     robustness.add_argument("scenario", nargs="+", help="one or more fictional scenario JSON files")
     robustness.add_argument("--constraint", action="append", required=True, help=TARGET_CONSTRAINT_HELP)
+    robustness.add_argument("--require-route", action="append", default=[], metavar="ID",
+                            help="exit 1 unless this route meets every constraint in every scenario (repeatable)")
     _add_output_options(robustness)
 
     diff = commands.add_parser("diff", help="compare two fictional scenario evaluations")
@@ -869,10 +871,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                 labels.append(path)
                 scenarios.append(load_scenario(path))
             report = robustness_review(scenarios, labels, list(args.constraint))
+            required = args.require_route
+            summaries = {row["route_id"]: row for row in report["rows"] if row["constraint"] == "first_failing_scenario"}
+            if len(set(required)) != len(required) or any(route not in summaries for route in required):
+                raise InputError("--require-route needs distinct route IDs present in the supplied scenarios")
             output_format = resolve_report_format(args.format, args.output, TABULAR_REPORT_FORMATS)
             _emit(render_report(report, output_format), args.output)
             _write_evidence(args, report)
-            return 0
+            failed = [route for route in required if summaries[route]["satisfied"] is not True]
+            for route in failed:
+                row = summaries[route]
+                if row["satisfied"] is False:
+                    _write_error(f"required route {route} failed a constraint in {row['scenario']}")
+                else:
+                    _write_error(f"required route {route} was evaluated in {row['evaluated_scenarios']} "
+                                 f"of {row['supplied_scenarios']} scenarios")
+            return int(bool(failed))
         scenario = load_scenario(_require_cli_text(args.scenario, "scenario"))
         report: dict[str, object]
         if args.command in VIEWS:
