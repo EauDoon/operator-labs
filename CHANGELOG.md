@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Added
 
+- Corridor Lab correctly materializes a selected variant named `scenario` and distinguishes both cases when a variant shares a base label in a comparison or robustness review.
+
 - Corridor Lab can gate a robustness review on named routes meeting every constraint in every supplied scenario. Exported reports identify required routes, their decisions, and the first supplied scenario missing each partially covered route.
 
 - Release recipients can compare two deliveries of the same package and version and see the previous and current size and SHA-256 for each file.

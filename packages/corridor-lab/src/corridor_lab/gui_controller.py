@@ -44,6 +44,7 @@ from .projects import (
 )
 from .report import render_report
 from .variants import (
+    base_case_label,
     DerivedVariant,
     apply_variant_chain as materialize_variant,
     parse_derived_variant,
@@ -715,7 +716,7 @@ class CorridorGuiController:
                 raise InputError("the active scenario has no declared base data")
             constraints = self._constraint_list(constraints_text)
             scenarios = [parse_scenario(self._variant_base_raw())]
-            labels = [str(scenarios[0].scenario_id)]
+            labels = [base_case_label(scenarios[0].scenario_id, self.derived_variants)]
             for name in sorted(self.derived_variants):
                 scenarios.append(parse_scenario(materialize_variant(self.derived_variants, name, self._variant_base_raw())))
                 labels.append(name)
