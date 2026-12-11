@@ -1,3 +1,4 @@
+import csv
 import json
 import tempfile
 import unittest
@@ -182,6 +183,47 @@ class RobustnessBudgetTests(unittest.TestCase):
 
 
 class TargetingCliTests(unittest.TestCase):
+    def test_saved_robustness_decision_and_evidence_identify_required_routes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            a, b, evidence = root / "a.json", root / "b.json", root / "evidence.json"
+            shared, partial = route("fictional-shared"), route("fictional-partial")
+            a.write_text(json.dumps(scenario(routes=[shared, partial])), encoding="utf-8")
+            second = scenario(routes=[shared])
+            b.write_text(json.dumps(second), encoding="utf-8")
+            args = ["robustness-review", str(a), str(b), "--constraint", "probability_by_deadline_at_least=0.8"]
+
+            def report(fmt, required, exit_code):
+                options = [arg for item in required for arg in ("--require-route", item)]
+                with redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()):
+                    self.assertEqual(cli_main([*args, "--format", fmt, "--evidence", str(evidence), *options]),
+                                     exit_code)
+                return output.getvalue()
+
+            ungated = json.loads(report("json", [], 0))
+            self.assertNotIn("required_route_result", ungated["columns"])
+            self.assertNotIn("route_gate_passed", ungated)
+            selected = ["fictional-shared", "fictional-partial"]
+            expected = {"fictional-shared": "pass", "fictional-partial": "incomplete"}
+            decision = json.loads(report("json", selected, 1))
+            self.assertEqual(json.loads(evidence.read_text(encoding="utf-8"))["report"], decision)
+            self.assertFalse(decision["route_gate_passed"])
+            rows = list(csv.DictReader(StringIO(report("csv", selected, 1))))
+            self.assertEqual({r["route_id"]: r["required_route_result"] for r in rows if r["required_route_result"]},
+                             expected)
+            text = report("markdown", selected, 1)
+            for route_id, result in expected.items():
+                self.assertTrue(any(route_id in line and line.endswith(f"| {result} |") for line in text.splitlines()))
+            passing = json.loads(report("json", ["fictional-shared"], 0))
+            self.assertTrue(passing["route_gate_passed"])
+            self.assertEqual([r["route_id"] for r in passing["rows"] if "required_route_result" in r],
+                             ["fictional-shared"])
+            second["transaction"]["deadline_hours"] = "0.1"
+            b.write_text(json.dumps(second), encoding="utf-8")
+            failed = json.loads(report("json", ["fictional-shared"], 1))
+            self.assertEqual([r["required_route_result"] for r in failed["rows"] if "required_route_result" in r],
+                             ["fail"])
+
     def test_gate_checks_each_named_route_across_all_scenarios(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
