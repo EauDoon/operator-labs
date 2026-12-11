@@ -875,10 +875,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             summaries = {row["route_id"]: row for row in report["rows"] if row["constraint"] == "first_failing_scenario"}
             if len(set(required)) != len(required) or any(route not in summaries for route in required):
                 raise InputError("--require-route needs distinct route IDs present in the supplied scenarios")
+            failed = [route for route in required if summaries[route]["satisfied"] is not True]
+            if required:
+                report["columns"].append("required_route_result")
+                report["route_gate_passed"] = not failed
+                result_by_satisfaction = {True: "pass", False: "fail", None: "incomplete"}
+                for route in required:
+                    summary = summaries[route]
+                    summary["required_route_result"] = result_by_satisfaction[summary["satisfied"]]
             output_format = resolve_report_format(args.format, args.output, TABULAR_REPORT_FORMATS)
             _emit(render_report(report, output_format), args.output)
             _write_evidence(args, report)
-            failed = [route for route in required if summaries[route]["satisfied"] is not True]
             for route in failed:
                 row = summaries[route]
                 if row["satisfied"] is False:
