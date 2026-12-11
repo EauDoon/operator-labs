@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 
@@ -28,6 +28,42 @@ def make_variant_project(root: Path) -> Path:
 
 
 class ControllerVariantTests(unittest.TestCase):
+    def test_saved_variant_names_remain_distinct_from_the_declared_base(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = make_variant_project(Path(temporary))
+            scenario_id = "fictional-test-scenario"
+            before = manifest.read_bytes()
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                self.assertEqual(cli_main(["project", "add-variant", str(manifest), "--variant", "scenario",
+                                           "--changes", "transaction.deadline_hours=-1"]), 2)
+            self.assertEqual(manifest.read_bytes(), before)
+            with redirect_stdout(StringIO()):
+                for name in ("scenario", scenario_id):
+                    self.assertEqual(cli_main(["project", "add-variant", str(manifest), "--variant", name,
+                                               "--changes", "transaction.deadline_hours=0.1"]), 0)
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(cli_main(["project", "show-variant", str(manifest), "--variant", "scenario",
+                                           "--format", "json"]), 0)
+            change, = json.loads(output.getvalue())["rows"]
+            self.assertEqual((change["field"], change["base"], change["variant"]), ("deadline_hours", "3", "0.1"))
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(cli_main(["project", "compare-variants", str(manifest), "--variant", "scenario",
+                                           "--format", "json"]), 0)
+            rows = json.loads(output.getvalue())["rows"]
+            probabilities = {r["variant"]: r["value"] for r in rows if r["metric"] == "probability_by_deadline"}
+            self.assertEqual(probabilities, {"Base scenario (scenario)": "0.8", "scenario": "0"})
+
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(manifest).error)
+            self.assertIsNone(controller.robustness_over_variants("probability_by_deadline_at_least=0.8").error)
+            details = {r["scenario"]: r["satisfied"] for r in controller.last_report["rows"]
+                       if r["constraint"] == "probability_by_deadline_at_least"}
+            self.assertTrue(details[f"Base scenario ({scenario_id})"])
+            self.assertFalse(details[scenario_id])
+            self.assertFalse(details["scenario"])
+            self.assertIsNone(controller.apply_variant("scenario").error)
+            self.assertEqual(controller.transaction_fields()["deadline_hours"], "0.1")
+
     def test_open_project_loads_variants_and_applies_them(self):
         with tempfile.TemporaryDirectory() as temporary:
             manifest_path = make_variant_project(Path(temporary))
