@@ -211,6 +211,24 @@ class CheckReleaseTests(unittest.TestCase):
         self.assertEqual(output, "### Added\n\n- A feature.\n\n### Fixed\n\n- A bug.\n")
         self.assert_fails("no ## [9.9.9] section", "--notes", "9.9.9")
 
+    def test_fenced_examples_stay_in_the_release_notes(self) -> None:
+        path = self.tree.root / "CHANGELOG.md"
+        for opening, inner, closing in (
+            ("~~~markdown", "```", "~~~"),
+            ("  ````markdown", "```", "   `````"),
+            ("~~~~", "~~~~ still example text", "~~~~"),
+        ):
+            with self.subTest(opening=opening):
+                example = "\n".join((opening, inner, "## Example", "### Added",
+                                     "[0.2.0]: example.md", closing))
+                added = f"- A feature.\n\n{example}\n\n- Another feature."
+                path.write_text(CHANGELOG.replace("- A feature.", added), encoding="utf-8")
+                self.assertEqual(self.run_main()[0], 0)
+                expected = f"### Added\n\n{added}\n\n### Fixed\n\n- A bug.\n"
+                self.assertEqual(self.run_main("--notes", "0.2.0"), (0, expected, ""))
+                self.tree.edit_changelog("### Fixed", "### Added")
+                self.assert_fails("section [0.2.0] repeats '### Added'")
+
 
 class RepositoryTests(unittest.TestCase):
     def test_this_repository_passes(self) -> None:

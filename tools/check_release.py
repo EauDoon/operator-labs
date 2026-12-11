@@ -33,6 +33,7 @@ import ast
 import re
 import sys
 import tomllib
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -43,6 +44,7 @@ TAG = re.compile(r"^(?P<package>corridor-lab|tracecanary)-v(?P<version>\d+\.\d+\
 SECTION = re.compile(r"^## \[(?P<name>[^\]]+)\](?P<rest>.*)$")
 DATED = re.compile(r"^ - (?P<date>\d{4}-\d{2}-\d{2})$")
 LINK = re.compile(r"^\[(?P<name>[^\]]+)\]: (?P<url>\S+)$")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 
 EXIT_OK = 0
@@ -91,17 +93,29 @@ def _version_key(version: str) -> tuple[int, int, int]:
     return int(match.group(1)), int(match.group(2)), int(match.group(3))
 
 
+def _markdown_lines(lines: Iterable[str]) -> Iterator[tuple[str, bool]]:
+    """Yield each original line and whether it belongs to a fenced code block."""
+    opening = ""
+    for line in lines:
+        marker = FENCE.match(line)
+        if opening:
+            if marker and marker[1].startswith(opening) and not marker[2].strip(" \t"):
+                opening = ""
+            yield line, True
+        else:
+            if marker and (marker[1][0] == "~" or "`" not in marker[2]):
+                opening = marker[1]
+            yield line, bool(opening)
+
+
 def parse_changelog(text: str) -> Changelog:
     """Split CHANGELOG.md into bracketed sections and link references."""
     sections: list[Section] = []
     links: dict[str, str] = {}
     problems: list[str] = []
     current: Section | None = None
-    fenced = False
-    for number, raw in enumerate(text.splitlines(), start=1):
+    for number, (raw, fenced) in enumerate(_markdown_lines(text.splitlines()), start=1):
         line = raw.rstrip()
-        if line.startswith("```"):
-            fenced = not fenced
         if not fenced:
             link = LINK.match(line)
             if link is not None:
@@ -153,10 +167,7 @@ def changelog_problems(changelog: Changelog) -> list[str]:
         if section.name not in changelog.links:
             problems.append(f"CHANGELOG.md: section [{section.name}] has no [{section.name}]: link reference")
         seen: set[str] = set()
-        fenced = False
-        for line in section.body:
-            if line.startswith("```"):
-                fenced = not fenced
+        for line, fenced in _markdown_lines(section.body):
             if fenced or not line.startswith("### "):
                 continue
             subsection = line[4:].strip()
