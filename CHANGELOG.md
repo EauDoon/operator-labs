@@ -14,7 +14,7 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Added
 
-- Corridor Lab can gate a robustness review on named routes meeting every constraint in every supplied scenario.
+- Corridor Lab can gate a robustness review on named routes meeting every constraint in every supplied scenario. Exported reports identify the required routes and their decisions.
 
 - Release recipients can compare two deliveries of the same package and version and see the previous and current size and SHA-256 for each file.
 - Corridor Lab can apply ticket-specific inspection holds and releases to a verified receiving handoff, recompute usable service, and resume from an earlier inspection report.
