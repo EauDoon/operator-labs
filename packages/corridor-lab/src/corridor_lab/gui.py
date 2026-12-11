@@ -782,7 +782,8 @@ class CorridorLabApp:
         self.ttk.Label(dialog, text="Name").grid(row=0, column=0, sticky="w")
         self.ttk.Entry(dialog, textvariable=name_var, width=30).grid(row=0, column=1, sticky="w", padx=6)
         self.ttk.Label(dialog, text="Base").grid(row=1, column=0, sticky="w")
-        self.ttk.Combobox(dialog, textvariable=base_var, values=("scenario", *self.controller.variant_names()), state="readonly", width=28).grid(
+        bases = ["scenario", *(name for name in self.controller.variant_names() if name != "scenario")]
+        self.ttk.Combobox(dialog, textvariable=base_var, values=bases, state="readonly", width=28).grid(
             row=1, column=1, sticky="w", padx=6)
         self.ttk.Label(dialog, text="Changes").grid(row=2, column=0, sticky="w")
         self.ttk.Entry(dialog, textvariable=changes_var, width=48).grid(row=2, column=1, sticky="w", padx=6)
