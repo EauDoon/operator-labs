@@ -10,6 +10,7 @@ distribution, and nothing here invents a composite score.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException
@@ -188,14 +189,17 @@ def validate_variant_graph(variants: dict[str, DerivedVariant]) -> None:
 def _chain_order(variants: dict[str, DerivedVariant], name: str) -> list[str]:
     """Return the materialization order from the scenario up to ``name``."""
     order: list[str] = []
-    current: str | None = name
-    while current is not None and current != SCENARIO_BASE:
+    current = name
+    while True:
         if current in order:
             raise InputError("variant base cycle detected")
         if current not in variants:
             raise InputError(f"variant {name} derives from unknown variant {current}")
         order.append(current)
-        current = variants[current].base
+        parent = variants[current].base
+        if parent == SCENARIO_BASE:
+            break
+        current = parent
     order.reverse()
     return order
 
@@ -381,6 +385,10 @@ def _variant_rows(name: str, scenario_obj, rows: list) -> None:
             })
 
 
+def base_case_label(label: str, variant_names: Collection[str]) -> str:
+    return f"Base scenario ({label})" if label in variant_names else label
+
+
 def variant_comparison(
     base_raw: dict[str, Any],
     variants: dict[str, DerivedVariant],
@@ -405,10 +413,10 @@ def variant_comparison(
     if missing:
         raise InputError(f"no derived variant named {', '.join(missing)}")
     rows: list[dict[str, Any]] = []
-    for name in ("scenario", *selected):
-        raw = base_raw if name == "scenario" else apply_variant_chain(variants, name, base_raw)
-        scenario = parse_scenario(raw)
-        _variant_rows(name, scenario, rows)
+    _variant_rows(base_case_label(SCENARIO_BASE, selected), parse_scenario(base_raw), rows)
+    for name in selected:
+        raw = apply_variant_chain(variants, name, base_raw)
+        _variant_rows(name, parse_scenario(raw), rows)
     return {"report_version": "corridor-lab.analysis/v1", "analysis": "variant-comparison",
             "scenario_id": str(base_raw.get("scenario_id", "fictional-scenario")), "fictional": True,
             "project_id": project_id,
