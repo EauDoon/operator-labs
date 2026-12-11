@@ -892,7 +892,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     _write_error(f"required route {route} failed a constraint in {row['scenario']}")
                 else:
                     _write_error(f"required route {route} was evaluated in {row['evaluated_scenarios']} "
-                                 f"of {row['supplied_scenarios']} scenarios")
+                                 f"of {row['supplied_scenarios']} scenarios, first absent from {row['first_missing_scenario']}")
             return int(bool(failed))
         scenario = load_scenario(_require_cli_text(args.scenario, "scenario"))
         report: dict[str, object]

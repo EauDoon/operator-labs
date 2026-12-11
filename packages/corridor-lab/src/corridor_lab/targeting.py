@@ -204,12 +204,15 @@ def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], con
         raise InputError("robustness review exceeds the row budget; reduce scenarios, routes, or constraints")
     rows: list[dict[str, Any]] = []
     first_failure: dict[str, str] = {}
+    first_missing: dict[str, str] = {}
     evaluated_count = dict.fromkeys(route_ids, 0)
     # Derived variants keep the base scenario id. The caller label is the
     # only name that distinguishes those cases; unique ids stay as ids.
     ids_collide = len({scenario.scenario_id for scenario in scenarios}) != len(scenarios)
     for label, scenario in zip(scenario_labels, scenarios, strict=True):
         scenario_name = label if ids_collide else scenario.scenario_id
+        for absent in route_ids.difference(route.route_id for route in scenario.routes):
+            first_missing.setdefault(absent, scenario_name)
         routes = sorted(scenario.routes, key=lambda item: item.route_id)
         for route in routes:
             evaluated_count[route.route_id] += 1
@@ -241,9 +244,14 @@ def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], con
             "evaluated_scenarios": evaluated_count[route_id], "supplied_scenarios": len(scenarios),
             "unit": "scenario order",
         })
+        if not complete:
+            rows[-1]["first_missing_scenario"] = first_missing[route_id]
+    columns = ["scenario", "route_id", "constraint", "observed", "threshold", "satisfied", "unit",
+               "evaluated_scenarios", "supplied_scenarios"]
+    if first_missing:
+        columns.append("first_missing_scenario")
     return {"report_version": "corridor-lab.analysis/v1", "analysis": "robustness-review",
             "scenario_id": first.scenario_id, "fictional": True,
-            "columns": ["scenario", "route_id", "constraint", "observed", "threshold", "satisfied", "unit",
-                        "evaluated_scenarios", "supplied_scenarios"],
+            "columns": columns,
             "rows": rows,
             "scope": "Constraints are evaluated against each declared scenario separately. Scenarios are declared cases, not forecasts; an absent route is not evaluated. Summary satisfaction is null if no constraint failed but the route was absent from any supplied scenario."}

@@ -224,6 +224,29 @@ class TargetingCliTests(unittest.TestCase):
             self.assertEqual([r["required_route_result"] for r in failed["rows"] if "required_route_result" in r],
                              ["fail"])
 
+    def test_missing_scenario_survives_export_even_if_it_has_no_routes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            selected = route("fictional-selected")
+            supplied = [scenario(routes=[selected]), scenario(routes=[]), scenario(routes=[selected])]
+            supplied[2]["transaction"]["deadline_hours"] = "0.1"
+            paths = [root / f"case-{i}.json" for i in range(3)]
+            for path, item in zip(paths, supplied, strict=True):
+                path.write_text(json.dumps(item), encoding="utf-8")
+            args = ["robustness-review", *map(str, paths), "--constraint", "probability_by_deadline_at_least=0.8",
+                    "--require-route", "fictional-selected"]
+            for fmt in ("json", "csv", "markdown"):
+                with redirect_stdout(StringIO()) as text, redirect_stderr(StringIO()):
+                    self.assertEqual(cli_main([*args, "--format", fmt]), 1)
+                if fmt == "json":
+                    summary, = [row for row in json.loads(text.getvalue())["rows"] if "required_route_result" in row]
+                    self.assertEqual(summary["first_missing_scenario"], str(paths[1]))
+                    self.assertEqual(summary["scenario"], str(paths[2]))
+                    self.assertEqual(summary["required_route_result"], "fail")
+                else:
+                    self.assertIn(paths[1].name, text.getvalue())
+                    self.assertIn("first_missing_scenario", text.getvalue())
+
     def test_gate_checks_each_named_route_across_all_scenarios(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
