@@ -180,6 +180,16 @@ class CorridorGuiController:
         self.scenario_file: Path | None = None
         self.routes_path: Path | None = None
         self.scenario_unsaved = False
+        self._clear_project()
+        self.last_report_inputs: tuple[Path, ...] = ()
+        self.last_report_scanned_dirs: tuple[Path, ...] = ()
+        # Provenance of the current report beyond the active scenario, so
+        # evidence names a diff baseline or a batch directory truthfully.
+        self.last_report_baseline = ""
+        self.last_report_directory = ""
+
+    def _clear_project(self) -> None:
+        """Detach the previous project's inputs and staged settings."""
         self.baseline_file: Path | None = None
         self.project_source: str | None = None
         self.project_path: Path | None = None
@@ -191,12 +201,6 @@ class CorridorGuiController:
         self.project_base_raw: dict | None = None
         # Verified inputs of the open project, recorded in exported evidence.
         self.project_inputs: list[dict[str, object]] | None = None
-        self.last_report_inputs: tuple[Path, ...] = ()
-        self.last_report_scanned_dirs: tuple[Path, ...] = ()
-        # Provenance of the current report beyond the active scenario, so
-        # evidence names a diff baseline or a batch directory truthfully.
-        self.last_report_baseline = ""
-        self.last_report_directory = ""
 
     def _report_inputs(self, *, include_routes: bool) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
         inputs: list[Path] = []
@@ -260,6 +264,8 @@ class CorridorGuiController:
             raw = _normalize_raw(copy.deepcopy(BUILTIN_DEMO_SCENARIO))
             scenario = parse_scenario(copy.deepcopy(raw))
             self._install_scenario(scenario, raw, "Built-in fictional Amber to Birch demo", unsaved=False, draft_text=self.fictional_template_text())
+            self._clear_project()
+            self.scenario_file = None
             self.routes_source = "Using routes embedded in the built-in demo"
             self.routes_path = None
             return ActionResult({}, None)
@@ -272,6 +278,7 @@ class CorridorGuiController:
             value = _normalize_raw(parse_json_bytes(raw))
             scenario = parse_scenario(copy.deepcopy(value))
             self._install_scenario(scenario, value, str(Path(path)), unsaved=False, draft_text=raw.decode("utf-8"))
+            self._clear_project()
             self.scenario_file = Path(path)
             self.routes_source = "Using routes embedded in the scenario"
             self.routes_path = None
