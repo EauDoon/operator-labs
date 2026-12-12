@@ -36,6 +36,8 @@ from .comparison import compare_routes, evaluate_scenario, pareto_frontier
 from .model import evaluate_route
 from .projects import (
     ProjectManifest,
+    VARIABLE_ANALYSES,
+    check_experiment_rows,
     create_project,
     execute_experiment,
     load_project,
@@ -43,6 +45,7 @@ from .projects import (
     project_input_records,
     project_scenario_state,
     refresh_project,
+    scenario_with_project_routes,
     write_project,
 )
 from .report import render_report
@@ -438,13 +441,18 @@ def _variants_from_cli(pairs: list[str] | None) -> dict[str, Path]:
     return variants
 
 
-def _project_experiment_args(raws: list[str] | None) -> tuple:
+def _project_experiment_args(raws: list[str] | None, scenario: Path, routes: Path | None) -> tuple:
     if raws is None:
         return ()
     experiments = [parse_experiment_argument(raw) for raw in raws]
     names = [experiment.name for experiment in experiments]
     if len(names) != len(set(names)):
         raise InputError("experiment names must be unique")
+    if any(item.analysis in VARIABLE_ANALYSES for item in experiments):
+        raw, _ = scenario_with_project_routes(scenario, routes)
+        route_count = len(parse_scenario(raw).routes)
+        for item in experiments:
+            check_experiment_rows(item, route_count)
     return tuple(experiments)
 
 
@@ -682,7 +690,7 @@ def _project(args: argparse.Namespace) -> int:
         variants = _variants_from_cli(args.variant)
         # Validate everything that needs no input file before copying any.
         project_id = require_identifier(_require_cli_text(args.project_id, "--project-id"), "--project-id")
-        experiments = _project_experiment_args(args.experiment)
+        experiments = _project_experiment_args(args.experiment, scenario_path, routes_path)
         create_project(
             directory, project_id=project_id, description=args.description or "", scenario=scenario_path,
             routes=routes_path, baseline=baseline_path, variants=variants, experiments=experiments,
@@ -720,7 +728,7 @@ def _project(args: argparse.Namespace) -> int:
             for problem in loaded.problems:
                 _write_error(problem)
             return 2
-        additions = _project_experiment_args(args.experiment)
+        additions = _project_experiment_args(args.experiment, loaded.resolved["scenario"], loaded.resolved.get("routes"))
         existing = {experiment.name for experiment in loaded.manifest.experiments}
         if any(experiment.name in existing for experiment in additions):
             raise InputError("add-experiment must not replace an existing saved experiment name")
