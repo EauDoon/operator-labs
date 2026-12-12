@@ -189,6 +189,9 @@ class CorridorGuiController:
         self.last_report_baseline = ""
         self.last_report_directory = ""
         self.last_report_routes_source = ""
+        self.last_report_scenario_source = ""
+        self.last_report_project_source = ""
+        self.last_report_project_inputs: list[dict[str, object]] | None = None
 
     def _clear_project(self) -> None:
         """Detach the previous project's inputs and staged settings."""
@@ -242,6 +245,10 @@ class CorridorGuiController:
         extra_inputs: tuple[Path, ...] = (),
     ) -> ActionResult:
         self.last_report = report
+        # Save Project As can move the session to another project while keeping this report open.
+        self.last_report_scenario_source = self.scenario_source
+        self.last_report_project_source = self.project_source or ""
+        self.last_report_project_inputs = copy.deepcopy(self.project_inputs) if self.project_path is not None else None
         # Which routes were analysed is independent of which output paths are reserved.
         self.last_report_routes_source = (
             self.routes_source if uses_selection or self._routes_stand_in or not self.selected_routes else ""
@@ -886,13 +893,13 @@ class CorridorGuiController:
                 raise InputError("run an analysis before exporting evidence")
             document = build_evidence(
                 self.last_report,
-                scenario_source=self.scenario_source,
+                scenario_source=self.last_report_scenario_source,
                 routes_source=self.last_report_routes_source,
-                project_source=self.project_source or "",
+                project_source=self.last_report_project_source,
                 baseline_source=self.last_report_baseline,
                 scenario_directory=self.last_report_directory,
                 notes=notes,
-                project_inputs=self.project_inputs if self.project_path is not None else None,
+                project_inputs=self.last_report_project_inputs,
             )
             target = write_evidence(path, document, inputs=self.last_report_inputs, scanned_dirs=self.last_report_scanned_dirs)
             self.last_error = None

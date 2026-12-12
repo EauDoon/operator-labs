@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Keep the original scenario, manifest and project inputs in Corridor Lab evidence when you save a project copy before exporting an existing report. A new analysis uses the copy.
+
 - Keep the selected route file or folder in Corridor Lab comparisons and Pareto results after transaction edits and variant changes. Keep variant fees on saved routes that supply the scenario and identify the routes actually used in exported evidence.
 
 - Clear the Corridor Lab preview when changed inputs invalidate a report. Explain how to view a portfolio batch if CSV is selected.
