@@ -242,13 +242,15 @@ class CorridorGuiController:
         *,
         routes_inputs: bool = True,
         uses_selection: bool = False,
+        uses_project: bool = True,
         extra_inputs: tuple[Path, ...] = (),
     ) -> ActionResult:
         self.last_report = report
         # Save Project As can move the session to another project while keeping this report open.
         self.last_report_scenario_source = self.scenario_source
-        self.last_report_project_source = self.project_source or ""
-        self.last_report_project_inputs = copy.deepcopy(self.project_inputs) if self.project_path is not None else None
+        from_project = uses_project and self.project_path is not None
+        self.last_report_project_source = (self.project_source or "") if from_project else ""
+        self.last_report_project_inputs = copy.deepcopy(self.project_inputs) if from_project else None
         # Which routes were analysed is independent of which output paths are reserved.
         self.last_report_routes_source = (
             self.routes_source if uses_selection or self._routes_stand_in or not self.selected_routes else ""
@@ -752,7 +754,8 @@ class CorridorGuiController:
             report = run_scenario_batch(str(directory).strip(), bool(recursive), bool(include_paths))
         except (InputError, OSError, ValueError, DecimalException) as exc:
             return self._failure(exc)
-        result = self._success(report, routes_inputs=False)
+        # The batch reads its own directory, independent of any project open in the desktop.
+        result = self._success(report, routes_inputs=False, uses_project=False)
         self.last_report_scanned_dirs = tuple(self.last_report_scanned_dirs) + (Path(directory),)
         self.last_report_directory = str(directory).strip()
         return result
