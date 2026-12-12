@@ -33,6 +33,15 @@ def make_project(root: Path, *, with_routes: bool = True, with_baseline: bool = 
 
 
 class ControllerProjectTests(unittest.TestCase):
+    def test_invalid_quantile_leaves_desktop_draft_unchanged(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(make_project(Path(temporary))).error)
+            result = controller.add_saved_experiment("early", "resolution-quantiles", {"probabilities": "0,0.5"})
+            self.assertIn("early", str(result.error))
+            self.assertEqual(controller.saved_experiment_names(), ("deadline-sweep",))
+            self.assertIsNone(controller.add_saved_experiment("early", "deadline-target", {"probability": "0"}).error)
+
     def test_refuse_transaction_parameter_in_route_sensitivity(self):
         with tempfile.TemporaryDirectory() as temporary:
             controller = CorridorGuiController()

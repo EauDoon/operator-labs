@@ -40,6 +40,33 @@ DEADLINE_VARIANT = {"fast": {"base": "scenario", "changes": {"transaction": {"de
 
 
 class ExperimentAuthoringTests(unittest.TestCase):
+    def test_probability_limits_apply_to_new_experiments_before_writing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = create_project(Path(temporary), scenario(routes=[route()]))
+            path = project / PROJECT_MANIFEST_NAME
+            original = path.read_bytes()
+            lower = "lower:deadline-target:probability=0"
+            values = ",".join(f"0.{i:02d}" for i in range(1, 65))
+            for invalid in (
+                "low:deadline-target:probability=-0.01",
+                "high:deadline-target:probability=1.01",
+                "zero:resolution-quantiles:probabilities=0.5,0",
+                "over:resolution-quantiles:probabilities=0.5,1.1",
+                f"large:resolution-quantiles:probabilities={values},1",
+            ):
+                with self.subTest(experiment=invalid):
+                    code, _, error = run_cli("project", "add-experiment", project,
+                                             "--experiment", lower, "--experiment", invalid)
+                    self.assertEqual(code, 2)
+                    self.assertIn(invalid.split(":")[0], error)
+                    self.assertEqual(path.read_bytes(), original)
+            code, _, error = run_cli("project", "add-experiment", project, "--experiment", lower,
+                                    "--experiment", "upper:deadline-target:probability=1",
+                                    "--experiment", f"full:resolution-quantiles:probabilities={values}",
+                                    "--experiment", "final:resolution-quantiles:probabilities=1")
+            self.assertEqual(code, 0, error)
+            self.assertEqual(run_cli("project", "run", project)[0], 0)
+
     def test_refuse_bad_axes_before_saving_any_part_of_a_batch(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = create_project(Path(temporary), scenario(routes=[route()]))
