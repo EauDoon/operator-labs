@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Preserve named variant files when copying a Corridor Lab project from the desktop. Check names and the 32-variant limit across file and derived variants before staging a new one.
+
 - Keep the current Corridor Lab project, edits and report intact when another project fails to open. Clear the old preview and any absent selections on a successful switch.
 
 - Check the route count before saving Corridor Lab resolution quantiles and warn when refreshed inputs push a saved experiment over 512 rows.

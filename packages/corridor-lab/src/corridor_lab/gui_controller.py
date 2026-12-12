@@ -34,6 +34,7 @@ from .evidence import build_evidence, write_evidence
 from .comparison import compare_routes, evaluate_scenario, pareto_frontier
 from .model import evaluate_route
 from .projects import (
+    MAX_VARIANTS,
     Experiment,
     check_experiment_rows,
     create_project,
@@ -184,6 +185,7 @@ class CorridorGuiController:
         self.project_path: Path | None = None
         self.project_id: str | None = None
         self.experiments: tuple[Experiment, ...] = ()
+        self.file_variants: dict[str, Path] = {}
         self.derived_variants: dict[str, DerivedVariant] = {}
         self.active_variant: str | None = None
         self.project_base_raw: dict | None = None
@@ -508,6 +510,7 @@ class CorridorGuiController:
                     self.scenario_raw = merged
             self.baseline_file = loaded.resolved.get("baseline")
             self.experiments = loaded.manifest.experiments
+            self.file_variants = {name: loaded.resolved[f"variant {name}"] for name in loaded.manifest.variants}
             self.derived_variants = dict(loaded.manifest.derived_variants or {})
             self.active_variant = None
             self.project_base_raw = copy.deepcopy(self.scenario_raw)
@@ -539,7 +542,8 @@ class CorridorGuiController:
             manifest = create_project(
                 target, project_id=project_id, description=description, scenario=self.scenario_file,
                 routes=self.routes_path, baseline=self.baseline_file,
-                experiments=self.experiments, derived_variants=self.derived_variants or None,
+                experiments=self.experiments, variants=self.file_variants or None,
+                derived_variants=self.derived_variants or None,
             )
             self.project_source = str(target / "corridor-lab.project.json")
             self.project_path = target
@@ -601,8 +605,10 @@ class CorridorGuiController:
             if self.scenario is None or self.scenario_raw is None:
                 raise InputError("load a fictional scenario before adding a variant")
             variant = parse_derived_variant(name.strip(), {"base": (base or "scenario").strip(), "changes": changes})
-            if variant.name in self.derived_variants:
+            if variant.name in self.derived_variants or variant.name in self.file_variants:
                 raise InputError(f"a variant named {variant.name} already exists; choose a new name")
+            if len(self.derived_variants) + len(self.file_variants) >= MAX_VARIANTS:
+                raise InputError(f"variants exceed the {MAX_VARIANTS}-variant budget")
             # Prove the variant materializes (with any declared chain base)
             # against the declared base before staging it.
             candidate_variants = dict(self.derived_variants)
