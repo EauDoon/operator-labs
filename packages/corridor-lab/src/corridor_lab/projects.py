@@ -47,10 +47,10 @@ from .canonical import (
     require_object,
     require_string,
 )
-from .route import load_route_documents
+from .route import SENSITIVITY_PARAMETERS, load_route_documents
 from .sensitivity import run_sensitivity
 from .stress import run_stress_grid
-from .transaction_sweep import run_transaction_grid, run_transaction_sweep
+from .transaction_sweep import TRANSACTION_PARAMETERS, run_transaction_grid, run_transaction_sweep
 
 PROJECT_MANIFEST_VERSION = "corridor-lab.project/v1"
 PROJECT_MANIFEST_NAME = "corridor-lab.project.json"
@@ -873,12 +873,27 @@ def parse_experiment_argument(text: str) -> Experiment:
         if key.strip() in fields:
             raise InputError(f"experiment field repeated: {key.strip()}")
         fields[key.strip()] = value.strip()
-    return _parse_experiment({"name": name, "analysis": analysis, "fields": fields}, 0)
+    return validate_experiment(name, analysis, fields)
 
 
 def validate_experiment(name: str, analysis: str, fields: dict[str, str]) -> Experiment:
     """Validate one experiment configuration before it enters a project draft."""
-    return _parse_experiment({"name": name, "analysis": analysis, "fields": dict(fields)}, 0)
+    experiment = _parse_experiment({"name": name, "analysis": analysis, "fields": fields}, 0)
+    # Keep older manifests readable so an invalid saved experiment can still be removed.
+    if analysis not in VARIABLE_ANALYSES:
+        return experiment
+    allowed = (TRANSACTION_PARAMETERS if analysis in ("transaction-sweep", "transaction-grid")
+               else SENSITIVITY_PARAMETERS)
+    axes = ("parameter",) if "parameter" in experiment.fields else ("parameter_a", "parameter_b")
+    for axis in axes:
+        parameter = experiment.fields[axis].strip()
+        if parameter not in allowed:
+            raise InputError(f"experiment {name} ({analysis}): unsupported {axis} {parameter}, "
+                             f"choose from {', '.join(allowed)}")
+        experiment.fields[axis] = parameter
+    if len(axes) == 2 and experiment.fields["parameter_a"] == experiment.fields["parameter_b"]:
+        raise InputError(f"experiment {name} ({analysis}): grid parameters must be distinct")
+    return experiment
 
 
 def execute_experiment(experiment: Experiment, scenario) -> dict[str, object]:
@@ -933,6 +948,4 @@ def experiment_from_cli(
     missing = [field for field, value in fields.items() if value is None]
     if missing:
         raise InputError(f"experiment {analysis} requires {', '.join(missing)}")
-    # Reuse the manifest parser as the single validator for experiment fields.
-    parsed = _parse_experiment({"name": name, "analysis": analysis, "fields": {key: value for key, value in fields.items()}}, 0)
-    return parsed
+    return validate_experiment(name, analysis, {key: value for key, value in fields.items() if value is not None})

@@ -33,6 +33,15 @@ def make_project(root: Path, *, with_routes: bool = True, with_baseline: bool = 
 
 
 class ControllerProjectTests(unittest.TestCase):
+    def test_refuse_transaction_parameter_in_route_sensitivity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(make_project(Path(temporary))).error)
+            result = controller.add_saved_experiment(
+                "typo", "sensitivity", {"parameter": "deadline_hours", "values": "1,2"})
+            self.assertIn("typo", str(result.error))
+            self.assertEqual(controller.saved_experiment_names(), ("deadline-sweep",))
+
     def test_open_project_loads_inputs_baseline_and_experiments(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
