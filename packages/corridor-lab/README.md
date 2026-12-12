@@ -1073,6 +1073,8 @@ Stress grids now evaluate declared objective guardrails at every cell. JSON and 
 
 The desktop’s **Save Project As** copies named variant files added with `--variant NAME=PATH` alongside derived variants. Both kinds share one set of names and a limit of 32. The variant selector lists only derived variants. Use `corridorlab project open DIR` to list the saved files.
 
+After **Save Project As**, the open desktop session uses the copy’s scenario file, routes, baseline and variant files. You can disconnect the original folder and save another copy without reopening. Unsaved scenario edits stay in memory. The project copies the file on disk.
+
 In the desktop app, **Open Project** keeps your current scenario, unsaved edits and report if the new project fails to load. After a successful switch, the report preview clears and the baseline, experiments and variants reflect the newly opened project.
 
 `corridorlab project create --directory investigation --project-id fictional-investigation --scenario scenario.json [--routes ROUTES] [--baseline BASELINE] [--variant NAME=PATH ...] [--experiment "NAME:ANALYSIS:KEY=VALUE;..."]` saves a self-contained investigation: the manifest `corridor-lab.project.json` plus explicitly copied inputs. Manifest settings are versioned (`corridor-lab.project/v1`), strictly validated, and reference inputs by relative paths with SHA-256 fingerprints, so you can close the application, move the whole directory, and reopen it: `project validate` and `project open` explain missing or modified inputs instead of accepting them silently. Results are never stored in the manifest; reports stay separate from project settings.
