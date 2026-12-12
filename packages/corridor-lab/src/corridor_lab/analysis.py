@@ -51,9 +51,13 @@ def cost_ledger(scenario: Scenario) -> dict:
         "Unrounded per-transaction components sum to expected sender cost. FX spread is in receive currency and is excluded. Zero total cost has no share.")
 
 
+def validate_deadline_probability(probability: str) -> Decimal:
+    return require_decimal(probability, "probability", minimum=Decimal(0), maximum=Decimal(1))
+
+
 def deadline_target(scenario: Scenario, probability: str) -> dict:
     """Find the first declared success time meeting an unconditional probability."""
-    target = require_decimal(probability, "probability", minimum=Decimal(0), maximum=Decimal(1))
+    target = validate_deadline_probability(probability)
     rows = []
     with local_decimal_context():
         for evaluation in _evaluations(scenario):
@@ -72,13 +76,21 @@ def deadline_target(scenario: Scenario, probability: str) -> dict:
         "Earliest time meeting an explicitly requested unconditional delivery probability. Failure recovery never counts as delivery; no interpolation or forecast.")
 
 
-def resolution_quantiles(scenario: Scenario, probabilities: list[Decimal]) -> dict:
-    """Inspect caller-selected exact discrete quantiles of final-state time."""
+def validate_resolution_probabilities(probabilities: list[Decimal] | list[str], *,
+                                      route_count: int | None = None) -> list[Decimal]:
+    """Check quantile values at authoring time and the route-dependent row limit at execution."""
     values = require_decimal_values(probabilities, "probabilities")
-    if not values or len(values) > MAX_SENSITIVITY_VALUES or len(values) * len(scenario.routes) > MAX_SENSITIVITY_ROWS:
+    if not values or len(values) > MAX_SENSITIVITY_VALUES or (
+            route_count is not None and len(values) * route_count > MAX_SENSITIVITY_ROWS):
         raise InputError("resolution quantiles require 1 to 64 probabilities within the row budget")
     if any(value <= 0 or value > 1 for value in values):
         raise InputError("resolution probabilities must be greater than zero and at most one")
+    return values
+
+
+def resolution_quantiles(scenario: Scenario, probabilities: list[Decimal]) -> dict:
+    """Inspect caller-selected exact discrete quantiles of final-state time."""
+    values = validate_resolution_probabilities(probabilities, route_count=len(scenario.routes))
     rows = [{"route_id": evaluation.route.route_id, "probability": decimal_text(value),
              "resolution_hours": decimal_text(_quantile_time(evaluation.route, value))}
             for evaluation in _evaluations(scenario) for value in sorted(values)]

@@ -26,7 +26,12 @@ from decimal import Decimal, DecimalException
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import uuid4
 
-from .analysis import deadline_target, resolution_quantiles
+from .analysis import (
+    deadline_target,
+    resolution_quantiles,
+    validate_deadline_probability,
+    validate_resolution_probabilities,
+)
 from .variants import (
     DerivedVariant,
     apply_variant_chain,
@@ -881,6 +886,13 @@ def validate_experiment(name: str, analysis: str, fields: dict[str, str]) -> Exp
     experiment = _parse_experiment({"name": name, "analysis": analysis, "fields": fields}, 0)
     # Keep older manifests readable so an invalid saved experiment can still be removed.
     if analysis not in VARIABLE_ANALYSES:
+        try:
+            if analysis == "deadline-target":
+                validate_deadline_probability(experiment.fields["probability"])
+            elif analysis == "resolution-quantiles":
+                validate_resolution_probabilities(experiment.fields["probabilities"].split(","))
+        except InputError as exc:
+            raise InputError(f"experiment {name} ({analysis}): {exc}") from exc
         return experiment
     allowed = (TRANSACTION_PARAMETERS if analysis in ("transaction-sweep", "transaction-grid")
                else SENSITIVITY_PARAMETERS)
