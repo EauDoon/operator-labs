@@ -14,6 +14,7 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Corridor Lab refuses empty project runs before replacing reports or evidence and runs a repeated experiment selection once in manifest order.
 - Corridor Lab runs each selected project variant once and preserves the first requested order when a name is repeated.
 
 ### Added
