@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Ask before discarding unsaved Corridor Lab changes when opening a project, file or demo. Saved experiments and variants alone no longer trigger a warning.
+
 - Stop carrying a previous Corridor Lab project into a standalone scenario or demo. A new analysis no longer cites the old project, and saving the demo cannot copy its files.
 
 - Keep the Corridor Lab desktop working from the new project after **Save Project As** so you can compare and save again when the original folder is offline.
