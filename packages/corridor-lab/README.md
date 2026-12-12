@@ -1075,6 +1075,13 @@ Stress grids now evaluate declared objective guardrails at every cell. JSON and 
 
 `corridorlab project run [DIR] [--experiment NAME ...] [--format json|markdown] [--output FILE] [--evidence FILE]` reruns saved experiments (sensitivity, transaction sweep/grid, stress grid, deadline target, resolution quantiles) through the same library functions as the standalone commands. Repeating an experiment name selects it once. Selected experiments run in manifest order. If there are no saved experiments, `project run` exits 2. If there are no derived variants, `project run-variants` exits 2. Both refusals leave previous reports and evidence untouched. Reports cannot replace project inputs or land inside the project directory. `project add-experiment` extends an existing manifest explicitly. The GUI offers the same actions under **Open Project...** and **Save Project As...**, with a saved-experiment section on the Investigate tab.
 
+If a route refresh puts a saved grid over the row limit, replace its definition in place. For example, if the saved experiment is named `pair`, run
+```sh
+corridorlab project replace-experiment investigation --experiment "pair:transaction-grid:parameter_a=deadline_hours;values_a=4,8;parameter_b=send_amount;values_b=100,200"
+corridorlab project run investigation --experiment pair
+```
+Repeat `--experiment` to replace several definitions at once. Each name must already exist and appear only once in the request. The CLI validates the batch against the current routes before saving. A rejected batch leaves the manifest unchanged. Experiment order stays the same.
+
 When adding experiments, choose a route parameter such as `fx_rate` for sensitivity or stress grids and a transaction parameter such as `deadline_hours` for transaction sweeps or grids. Each grid needs two different parameters. The CLI rejects the whole batch if any axis is invalid. The desktop checks the same choices before adding an experiment. Older projects still open so you can remove or replace an invalid saved experiment.
 
 For `deadline-target`, the probability may be zero or one or any value between them. For `resolution-quantiles`, supply 1 to 64 distinct probabilities greater than zero and at most one. Both the CLI and desktop check those limits before adding an experiment. The total row limit still depends on the number of routes when you run it.

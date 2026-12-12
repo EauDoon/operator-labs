@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal, DecimalException
 from pathlib import Path
 from typing import Any
@@ -340,6 +341,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_experiment = project_commands.add_parser("add-experiment", help="add saved experiments (explicit save)")
     add_experiment.add_argument("project")
     add_experiment.add_argument("--experiment", action="append", required=True)
+    replace_experiment = project_commands.add_parser("replace-experiment", help="replace saved experiments by name")
+    replace_experiment.add_argument("project")
+    replace_experiment.add_argument("--experiment", action="append", required=True)
     add_variant = project_commands.add_parser("add-variant", help="add a named derived scenario variant (explicit save)")
     add_variant.add_argument("project")
     add_variant.add_argument("--variant", required=True, help="variant name")
@@ -722,28 +726,25 @@ def _project(args: argparse.Namespace) -> int:
                 _write_error(problem)
             return 2
         return 0
-    if command == "add-experiment":
-        loaded = load_project(_require_cli_text(args.project, "project"))
-        if loaded.problems:
-            for problem in loaded.problems:
-                _write_error(problem)
+    if command in ("add-experiment", "replace-experiment"):
+        loaded = _load_valid_project(args)
+        if loaded is None:
             return 2
-        additions = _project_experiment_args(args.experiment, loaded.resolved["scenario"], loaded.resolved.get("routes"))
-        existing = {experiment.name for experiment in loaded.manifest.experiments}
-        if any(experiment.name in existing for experiment in additions):
-            raise InputError("add-experiment must not replace an existing saved experiment name")
-        manifest = ProjectManifest(
-            project_id=loaded.manifest.project_id,
-            description=loaded.manifest.description,
-            scenario=loaded.manifest.scenario,
-            routes=loaded.manifest.routes,
-            baseline=loaded.manifest.baseline,
-            variants=loaded.manifest.variants,
-            derived_variants=loaded.manifest.derived_variants,
-            experiments=loaded.manifest.experiments + tuple(additions),
-        )
-        write_project(loaded.path, manifest, replace=True)
-        sys.stdout.write(f"experiments saved: {', '.join(experiment.name for experiment in additions)}\n")
+        requested = _project_experiment_args(args.experiment, loaded.resolved["scenario"], loaded.resolved.get("routes"))
+        saved = loaded.manifest.experiments
+        existing = {item.name for item in saved}
+        if command == "add-experiment":
+            if any(item.name in existing for item in requested):
+                raise InputError("add-experiment must not replace an existing saved experiment name")
+            experiments = saved + requested
+        else:
+            changes = {item.name: item for item in requested}
+            unknown = sorted(changes.keys() - existing)
+            if unknown:
+                raise InputError(f"unknown saved experiment names: {', '.join(unknown)}")
+            experiments = tuple(changes.get(item.name, item) for item in saved)
+        write_project(loaded.path, replace(loaded.manifest, experiments=experiments), replace=True)
+        sys.stdout.write(f"experiments saved: {', '.join(item.name for item in requested)}\n")
         return 0
     if command == "add-variant":
         loaded = load_project(_require_cli_text(args.project, "project"))
