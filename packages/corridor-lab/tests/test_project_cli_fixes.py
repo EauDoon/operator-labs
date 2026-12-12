@@ -40,6 +40,30 @@ DEADLINE_VARIANT = {"fast": {"base": "scenario", "changes": {"transaction": {"de
 
 
 class ExperimentAuthoringTests(unittest.TestCase):
+    def test_replace_experiments_is_atomic_and_keeps_manifest_order(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = create_project(Path(temporary), scenario(routes=[route()]))
+            manifest = project / PROJECT_MANIFEST_NAME
+            first = "first:deadline-target:probability=1"
+            last = "last:deadline-target:probability=0"
+            code, _, error = run_cli("project", "add-experiment", project, "--experiment", first,
+                                     "--experiment", "keep:deadline-target:probability=0.5", "--experiment", last)
+            self.assertEqual(code, 0, error)
+            original = manifest.read_bytes()
+            old = json.loads(original)
+            args = ("project", "replace-experiment", project, "--experiment", "last:deadline-target:probability=1", "--experiment")
+            for bad in (last, "absent:deadline-target:probability=1", "first:deadline-target:probability=2"):
+                self.assertEqual(run_cli(*args, bad)[0], 2)
+                self.assertEqual(manifest.read_bytes(), original)
+            code, _, error = run_cli(*args, "first:deadline-target:probability=0")
+            self.assertEqual(code, 0, error)
+            saved = json.loads(manifest.read_bytes())["experiments"]
+            self.assertEqual([row["name"] for row in saved], ["first", "keep", "last"])
+            self.assertEqual(saved[1], old["experiments"][1])
+            self.assertEqual(saved[0], dict(old["experiments"][2], name="first"))
+            self.assertEqual(saved[2], dict(old["experiments"][0], name="last"))
+            self.assertEqual(run_cli("project", "run", project, "--format", "json")[0], 0)
+
     def test_route_budget_prevents_partial_batches_and_retains_the_boundary(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = create_project(Path(temporary), scenario(routes=[route("first"), route("second")]))
