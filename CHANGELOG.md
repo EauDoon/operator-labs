@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Check the route count before saving Corridor Lab resolution quantiles and warn when refreshed inputs push a saved experiment over 512 rows.
+
 - Warn when refreshing a Corridor Lab scenario or route selection puts saved experiments over their row budget.
 
 - Check new Corridor Lab sweeps and grids against the 512-row budget across the current routes before saving a project or changing a draft.

@@ -55,6 +55,17 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertIn("512", str(result.error))
             self.assertEqual(controller.saved_experiment_names(), ("deadline-sweep",))
 
+    def test_quantile_route_budget_preserves_the_desktop_draft(self):
+        controller = CorridorGuiController()
+        raw = scenario(routes=[route(f"route-{i}") for i in range(9)])
+        self.assertIsNone(controller.validate_and_use_scenario_text(json.dumps(raw)).error)
+        values = ",".join(f"0.{i:02d}" for i in range(1, 57))
+        add = controller.add_saved_experiment
+        self.assertIsNone(add("fits", "resolution-quantiles", {"probabilities": values}).error)
+        result = add("large", "resolution-quantiles", {"probabilities": values + ",0.57"})
+        self.assertIn("513", str(result.error))
+        self.assertEqual(controller.saved_experiment_names(), ("fits",))
+
     def test_invalid_quantile_leaves_desktop_draft_unchanged(self):
         with tempfile.TemporaryDirectory() as temporary:
             controller = CorridorGuiController()
