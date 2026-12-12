@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Desktop portfolio evidence now cites the scanned scenarios without attributing them to an unrelated open project. Resuming project work still exports its manifest and inputs.
+
 - Keep the original scenario, manifest and project inputs in Corridor Lab evidence when you save a project copy before exporting an existing report. A new analysis uses the copy.
 
 - Keep the selected route file or folder in Corridor Lab comparisons and Pareto results after transaction edits and variant changes. Keep variant fees on saved routes that supply the scenario and identify the routes actually used in exported evidence.
