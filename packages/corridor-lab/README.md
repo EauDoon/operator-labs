@@ -959,7 +959,10 @@ window, including in headless CI environments.
 Use `Ctrl+E` to open the scenario editor and `Ctrl+H` to open the Markdown
 report explanation. The editor keeps the active scenario unchanged after an
 invalid draft and writes no scenario file unless **Save Scenario As...** is
-chosen.
+chosen. If the editor is open, it follows a successful project, scenario or
+demo load and any transaction or variant you apply. The app asks before
+replacing text you edited. Cancel to keep the draft, or save it first.
+A failed change leaves the editor untouched.
 
 ## What it calculates
 

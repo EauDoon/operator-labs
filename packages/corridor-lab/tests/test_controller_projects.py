@@ -349,6 +349,83 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertEqual(controller.variant_names(), ("short",))
             self.assertIs(controller.last_report, previous)
 
+    def _app_with_editor(self):
+        tk = Mock()
+        tk.StringVar.side_effect = lambda **kwargs: Mock()
+        app = CorridorLabApp(Mock(), tk, Mock(), Mock(), Mock(), Mock(), Mock())
+        # Keep the editor and report preview as separate text widgets.
+        editor = Mock()
+        editor.insert.side_effect = lambda index, text: setattr(editor.get, "return_value", text)
+        app.scrolledtext.ScrolledText.return_value = editor
+        return app
+
+    def test_open_editor_tracks_successful_switches_and_keeps_pending_drafts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = self._app_with_editor()
+            controller = app.controller
+            manifest = make_project(root / "project")
+            self.assertIsNone(controller.open_project(manifest).error)
+            app._open_editor()
+            first = app._editor_contents()
+            standalone = root / "other.json"
+            other = scenario(routes=[route("other")])
+            other["scenario_id"] = "second"
+            standalone.write_text(json.dumps(other), encoding="utf-8")
+            app.filedialog.askopenfilename.return_value = str(standalone)
+            app._choose_scenario()
+            app.messagebox.askyesno.assert_not_called()
+            self.assertEqual(json.loads(app._editor_contents()), other)
+            app.editor_text.edit_reset.assert_called()
+            previous = controller.compare().report
+            app.editor_text.get.return_value = "work in progress"
+            app.messagebox.askyesno.return_value = False
+            app.filedialog.askopenfilename.return_value = str(manifest)
+            app._open_project()
+            app.messagebox.askyesno.assert_called_once()
+            self.assertEqual(app._editor_contents(), "work in progress")
+            self.assertIs(controller.last_report, previous)
+            app.messagebox.askyesno.return_value = True
+            app.filedialog.askopenfilename.return_value = str(root / "missing")
+            app._open_project()
+            self.assertEqual(app._editor_contents(), "work in progress")
+            self.assertIs(controller.last_report, previous)
+            app.filedialog.askopenfilename.return_value = str(manifest)
+            app._open_project()
+            self.assertEqual(app._editor_contents(), first)
+            app._load_demo()
+            self.assertEqual(app._editor_contents(), controller.fictional_template_text())
+
+    def test_open_editor_follows_applied_transaction_and_variant_only_on_success(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = self._app_with_editor()
+            controller = app.controller
+            self.assertIsNone(controller.open_project(make_project(Path(temporary))).error)
+            self.assertIsNone(controller.add_variant("short", {"transaction": {"deadline_hours": "2"}}).error)
+            app._open_editor()
+            app.send_amount_var.get.return_value = "153.00"
+            app.deadline_var.get.return_value = app.volume_var.get.return_value = ""
+            app._apply_transaction_edits()
+            self.assertEqual(json.loads(app._editor_contents())["transaction"]["send_amount"], "153.00")
+            app._validate_editor()
+            self.assertEqual(controller.transaction_fields()["send_amount"], "153.00")
+            app.messagebox.askyesno.assert_not_called()
+            app._load_editor_template()
+            draft = app._editor_contents()
+            app.selected_variant_var.get.return_value = "short"
+            app.messagebox.askyesno.return_value = False
+            app._apply_variant()
+            app.messagebox.askyesno.assert_called_once()
+            self.assertIsNone(controller.active_variant)
+            self.assertEqual(app._editor_contents(), draft)
+            app.messagebox.askyesno.return_value = True
+            app.send_amount_var.get.return_value = "-20"
+            app._apply_transaction_edits()
+            self.assertEqual(app._editor_contents(), draft)
+            app._apply_variant()
+            self.assertEqual(controller.active_variant, "short")
+            self.assertEqual(json.loads(app._editor_contents())["transaction"]["deadline_hours"], "2")
+
     def test_open_project_keeps_work_after_cancel_or_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
