@@ -1077,6 +1077,8 @@ Stress grids now evaluate declared objective guardrails at every cell. JSON and 
 
 When adding experiments, choose a route parameter such as `fx_rate` for sensitivity or stress grids and a transaction parameter such as `deadline_hours` for transaction sweeps or grids. Each grid needs two different parameters. The CLI rejects the whole batch if any axis is invalid. The desktop checks the same choices before adding an experiment. Older projects still open so you can remove or replace an invalid saved experiment.
 
+For `deadline-target`, the probability may be zero or one or any value between them. For `resolution-quantiles`, supply 1 to 64 distinct probabilities greater than zero and at most one. Both the CLI and desktop check those limits before adding an experiment. The total row limit still depends on the number of routes when you run it.
+
 Every input a manifest names must resolve inside the project directory when the project loads, just as `project create` requires. A junction or symlinked directory that leads out of the project, or (on Windows) a drive-relative reference such as `C:outside/scenario.json`, is reported as a problem and the input is not used.
 
 **Concurrent saves.** The CLI and desktop **Save Project As...** publish each copied input file and, last, the completed manifest. Each file becomes visible under its destination name only if the name is free. A save that encounters a claimed name reports a collision. Windows uses a same-volume rename. On POSIX, creating a new project requires a destination filesystem that permits hard links. If the filesystem refuses the link, creation fails.
