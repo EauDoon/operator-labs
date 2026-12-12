@@ -33,6 +33,17 @@ def make_project(root: Path, *, with_routes: bool = True, with_baseline: bool = 
 
 
 class ControllerProjectTests(unittest.TestCase):
+    def test_route_budget_uses_the_current_scenario_before_staging(self):
+        controller = CorridorGuiController()
+        raw = scenario(routes=[route("first"), route("second")])
+        self.assertIsNone(controller.validate_and_use_scenario_text(json.dumps(raw)).error)
+        fields = {"parameter_a": "fx_rate", "parameter_b": "fixed_fee_send",
+                  "values_a": ",".join(map(str, range(1, 17))), "values_b": ",".join(map(str, range(1, 18)))}
+        self.assertIn("544", str(controller.add_saved_experiment("large", "stress-grid", fields).error))
+        self.assertEqual(controller.saved_experiment_names(), ())
+        fields["values_b"] = fields["values_a"]
+        self.assertIsNone(controller.add_saved_experiment("fits", "stress-grid", fields).error)
+
     def test_oversized_grid_does_not_change_draft(self):
         with tempfile.TemporaryDirectory() as temporary:
             controller = CorridorGuiController()

@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Check new Corridor Lab sweeps and grids against the 512-row budget across the current routes before saving a project or changing a draft.
+
 - Corridor Lab refuses oversized experiment axes and grids that would exceed the row budget even with one route, before changing a project or draft.
 
 - Corridor Lab rejects out-of-range deadline probabilities and invalid resolution quantile lists before saving new experiments.

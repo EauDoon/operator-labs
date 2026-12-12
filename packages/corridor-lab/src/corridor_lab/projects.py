@@ -566,14 +566,15 @@ def project_scenario_state(loaded: LoadedProject) -> tuple[object, bool]:
     result. A scenario that embeds routes is returned unchanged, and
     nothing on disk is rewritten.
     """
-    raw = parse_json_bytes(read_bounded_bytes(loaded.resolved["scenario"]))
-    if (
-        isinstance(raw, dict)
-        and "routes" in loaded.resolved
-        and ("routes" not in raw or raw["routes"] == [])
-    ):
+    return scenario_with_project_routes(loaded.resolved["scenario"], loaded.resolved.get("routes"))
+
+
+def scenario_with_project_routes(scenario: Path, routes: Path | None) -> tuple[object, bool]:
+    """Resolve the same route selection for experiment authoring and execution."""
+    raw = parse_json_bytes(read_bounded_bytes(scenario))
+    if isinstance(raw, dict) and routes is not None and ("routes" not in raw or raw["routes"] == []):
         merged = dict(raw)
-        merged["routes"] = load_route_documents(loaded.resolved["routes"])
+        merged["routes"] = load_route_documents(routes)
         return merged, True
     return raw, False
 
@@ -905,9 +906,20 @@ def validate_experiment(name: str, analysis: str, fields: dict[str, str]) -> Exp
             raise InputError(f"experiment {name} ({analysis}): unsupported {axis} {parameter}, "
                              f"choose from {', '.join(allowed)}")
         experiment.fields[axis] = parameter
-    # Even one route must fit. The runner checks the actual route count.
+    check_experiment_rows(experiment, 1)
+    if len(axes) == 2 and experiment.fields["parameter_a"] == experiment.fields["parameter_b"]:
+        raise InputError(f"experiment {name} ({analysis}): grid parameters must be distinct")
+    return experiment
+
+
+def check_experiment_rows(experiment: Experiment, route_count: int) -> None:
+    """Check the shared per-axis and per-experiment budgets before staging changes."""
+    if experiment.analysis not in VARIABLE_ANALYSES:
+        return
+    name, analysis = experiment.name, experiment.analysis
+    fields = ("values",) if "values" in experiment.fields else ("values_a", "values_b")
     combinations = 1
-    for field in ("values",) if len(axes) == 1 else ("values_a", "values_b"):
+    for field in fields:
         count = len(experiment.fields[field].split(","))
         if count > MAX_SENSITIVITY_VALUES:
             raise InputError(f"experiment {name} ({analysis}): {field} has {count} values, "
@@ -916,9 +928,10 @@ def validate_experiment(name: str, analysis: str, fields: dict[str, str]) -> Exp
     if combinations > MAX_SENSITIVITY_ROWS:
         raise InputError(f"experiment {name} ({analysis}): {combinations} combinations per route "
                          f"exceed the {MAX_SENSITIVITY_ROWS}-row budget")
-    if len(axes) == 2 and experiment.fields["parameter_a"] == experiment.fields["parameter_b"]:
-        raise InputError(f"experiment {name} ({analysis}): grid parameters must be distinct")
-    return experiment
+    rows = combinations * route_count
+    if rows > MAX_SENSITIVITY_ROWS:
+        raise InputError(f"experiment {name} ({analysis}): {combinations} combinations across "
+                         f"{route_count} routes need {rows} rows, maximum {MAX_SENSITIVITY_ROWS}")
 
 
 def execute_experiment(experiment: Experiment, scenario) -> dict[str, object]:

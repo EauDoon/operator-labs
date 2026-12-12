@@ -1079,7 +1079,7 @@ When adding experiments, choose a route parameter such as `fx_rate` for sensitiv
 
 For `deadline-target`, the probability may be zero or one or any value between them. For `resolution-quantiles`, supply 1 to 64 distinct probabilities greater than zero and at most one. Both the CLI and desktop check those limits before adding an experiment. The total row limit still depends on the number of routes when you run it.
 
-Each sweep or grid axis accepts up to 64 distinct values. New grids must also fit within 512 combinations for a single route. For example, a 27 by 19 grid needs 513 rows per route and cannot be saved. At execution the grid size multiplied by the actual route count must fit within 512 rows. An 8 by 64 grid fits one route only.
+Each sweep or grid axis accepts up to 64 distinct values. New grids must also fit within 512 combinations for a single route. For example, a 27 by 19 grid needs 513 rows per route and cannot be saved. When creating a project or adding an experiment, the CLI and desktop check the row count across the current routes. Embedded routes take precedence over a separate saved selection. A 16 by 16 grid with two routes uses exactly 512 rows. A 16 by 17 grid with those routes needs 544 rows, so the whole batch is refused. Execution checks the total again in case the route selection has changed.
 
 Every input a manifest names must resolve inside the project directory when the project loads, just as `project create` requires. A junction or symlinked directory that leads out of the project, or (on Windows) a drive-relative reference such as `C:outside/scenario.json`, is reported as a problem and the input is not used.
 

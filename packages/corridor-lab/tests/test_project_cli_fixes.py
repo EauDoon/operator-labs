@@ -40,6 +40,25 @@ DEADLINE_VARIANT = {"fast": {"base": "scenario", "changes": {"transaction": {"de
 
 
 class ExperimentAuthoringTests(unittest.TestCase):
+    def test_route_budget_prevents_partial_batches_and_retains_the_boundary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = create_project(Path(temporary), scenario(routes=[route("first"), route("second")]))
+            manifest = project / PROJECT_MANIFEST_NAME
+            before = manifest.read_bytes()
+            axis = ",".join(map(str, range(100, 116)))
+            grid = f"pair:transaction-grid:parameter_a=deadline_hours;values_a={axis};parameter_b=send_amount;values_b="
+            code, _, error = run_cli("project", "add-experiment", project, "--experiment",
+                                     "keep:deadline-target:probability=1", "--experiment", grid + axis + ",116")
+            self.assertEqual(code, 2)
+            self.assertIn("544", error)
+            self.assertIn("pair", error)
+            self.assertEqual(manifest.read_bytes(), before)
+            code, _, error = run_cli("project", "add-experiment", project, "--experiment", grid + axis)
+            self.assertEqual(code, 0, error)
+            code, result, error = run_cli("project", "run", project, "--format", "json")
+            self.assertEqual(code, 0, error)
+            self.assertEqual(len(json.loads(result)["items"][0]["report"]["rows"]), 512)
+
     def test_axis_and_grid_sizes(self):
         def values(count):
             return ",".join(str(i + 1) for i in range(count))
