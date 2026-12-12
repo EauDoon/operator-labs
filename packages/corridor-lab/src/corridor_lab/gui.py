@@ -425,29 +425,37 @@ class CorridorLabApp:
         self.status_var.set(f"Validation error: {message}")
         self.messagebox.showerror("Corridor Lab", message, parent=self.root)
 
-    def _refresh_preview(self) -> None:
+    def _clear_preview(self) -> None:
+        self._set_preview("Run an analysis to see a report for the current inputs.\n")
+
+    def _refresh_preview(self) -> bool:
+        if self.controller.last_report is None:
+            self._clear_preview()
+            return False
         text = self.controller.render_last_report(self.format_var.get())
         if text is None:
-            if self.controller.last_report is not None:
-                self._show_error(self.controller.last_error)
-            return
+            message = self.controller.last_error or "This report could not be displayed."
+            self._set_preview(message + "\n")
+            self._show_error(message)
+            return False
         self._set_preview(text)
         self.status_var.set(f"Showing {self.format_var.get()} report. Save Report writes only after you choose a path.")
+        return True
 
     def _explain_report(self) -> None:
         if self.controller.last_report is None:
             self._show_error("Run an analysis before opening the report explanation.")
             return
         self.format_var.set("markdown")
-        self._refresh_preview()
-        self.status_var.set("Showing the Markdown report and its text-first explanation.")
+        if self._refresh_preview():
+            self.status_var.set("Showing the Markdown report and its text-first explanation.")
 
     def _complete(self, result: ActionResult, success_message: str) -> None:
         if result.error is not None:
             self._show_error(result.error)
             return
-        self._refresh_preview()
-        self.status_var.set(success_message)
+        if self._refresh_preview():
+            self.status_var.set(success_message)
         self.notebook.select(3)
 
     def _confirm_input_switch(self) -> bool:
@@ -640,6 +648,7 @@ class CorridorLabApp:
         self._refresh_transaction_fields()
         self._refresh_open_editor()
         self.scenario_var.set(self.controller.scenario_source)
+        self._clear_preview()
         self.status_var.set("Transaction edits applied in memory (unsaved draft). The previous report was cleared.")
 
     def _select_routes(self, path: str) -> None:
@@ -648,6 +657,7 @@ class CorridorLabApp:
             self._show_error(result.error)
             return
         self.routes_var.set(self.controller.routes_source)
+        self._clear_preview()
         self.status_var.set("Route selection loaded. Compare and Pareto use this selection; other actions use embedded routes.")
 
     def _choose_route_file(self) -> None:
@@ -663,6 +673,7 @@ class CorridorLabApp:
     def _clear_routes(self) -> None:
         self.controller.clear_route_selection()
         self.routes_var.set(self.controller.routes_source)
+        self._clear_preview()
         self.status_var.set("Compare and Pareto now use embedded routes.")
 
     def _compare(self) -> None:
@@ -815,6 +826,7 @@ class CorridorLabApp:
         self._refresh_transaction_fields()
         self._refresh_open_editor()
         self.scenario_var.set(self.controller.scenario_source)
+        self._clear_preview()
         self.status_var.set(f"Variant {name} applied in memory (unsaved). The previous report was cleared; rerun analyses against it.")
 
     def _save_variant_dialog(self) -> None:
