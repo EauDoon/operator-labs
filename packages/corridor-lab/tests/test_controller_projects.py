@@ -33,6 +33,17 @@ def make_project(root: Path, *, with_routes: bool = True, with_baseline: bool = 
 
 
 class ControllerProjectTests(unittest.TestCase):
+    def test_oversized_grid_does_not_change_draft(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(make_project(Path(temporary))).error)
+            fields = {"parameter_a": "fx_rate", "parameter_b": "fixed_fee_send",
+                      "values_a": ",".join(map(str, range(1, 28))), "values_b": ",".join(map(str, range(1, 20)))}
+            result = controller.add_saved_experiment("large", "stress-grid", fields)
+            self.assertIn("513", str(result.error))
+            self.assertIn("512", str(result.error))
+            self.assertEqual(controller.saved_experiment_names(), ("deadline-sweep",))
+
     def test_invalid_quantile_leaves_desktop_draft_unchanged(self):
         with tempfile.TemporaryDirectory() as temporary:
             controller = CorridorGuiController()

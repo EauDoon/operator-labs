@@ -40,6 +40,33 @@ DEADLINE_VARIANT = {"fast": {"base": "scenario", "changes": {"transaction": {"de
 
 
 class ExperimentAuthoringTests(unittest.TestCase):
+    def test_axis_and_grid_sizes(self):
+        def values(count):
+            return ",".join(str(i + 1) for i in range(count))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            project = create_project(Path(temporary), scenario(routes=[route()]))
+            manifest = project / PROJECT_MANIFEST_NAME
+            original = manifest.read_bytes()
+            first = "keep:deadline-target:probability=0.9"
+            grid = "grid:transaction-grid:parameter_a=deadline_hours;parameter_b=send_amount"
+            for invalid in (
+                f"wide:sensitivity:parameter=fx_rate;values={values(65)}",
+                f"long:transaction-sweep:parameter=deadline_hours;values={values(65)}",
+                f"{grid};values_a=1;values_b={values(65)}",
+                f"{grid};values_a={values(27)};values_b={values(19)}",
+                f"stress:stress-grid:parameter_a=fx_rate;values_a={values(65)};parameter_b=fixed_fee_send;values_b=1",
+            ):
+                with self.subTest(experiment=invalid):
+                    code, _, error = run_cli("project", "add-experiment", project,
+                                             "--experiment", first, "--experiment", invalid)
+                    self.assertEqual(code, 2)
+                    self.assertIn(invalid.split(":")[0], error)
+                    self.assertEqual(manifest.read_bytes(), original)
+            code, _, error = run_cli("project", "add-experiment", project, "--experiment",
+                                     f"{grid};values_a={values(8)};values_b={values(64)}")
+            self.assertEqual(code, 0, error)
+
     def test_probability_limits_apply_to_new_experiments_before_writing(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = create_project(Path(temporary), scenario(routes=[route()]))
