@@ -35,6 +35,7 @@ from .comparison import compare_routes, evaluate_scenario, pareto_frontier
 from .model import evaluate_route
 from .projects import (
     Experiment,
+    check_experiment_rows,
     create_project,
     execute_experiment,
     load_project,
@@ -547,6 +548,7 @@ class CorridorGuiController:
             if self.scenario is None:
                 raise InputError("load a fictional scenario before saving an experiment configuration")
             experiment = validate_experiment(name, analysis, fields)
+            check_experiment_rows(experiment, len(self.scenario.routes))
             if any(existing.name == experiment.name for existing in self.experiments):
                 raise InputError(f"an experiment named {experiment.name} is already saved; choose a new name")
             self.experiments = self.experiments + (experiment,)
