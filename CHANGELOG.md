@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Keep the selected route file or folder in Corridor Lab comparisons and Pareto results after transaction edits and variant changes. Keep variant fees on saved routes that supply the scenario and identify the routes actually used in exported evidence.
+
 - Clear the Corridor Lab preview when changed inputs invalidate a report. Explain how to view a portfolio batch if CSV is selected.
 
 - Refresh the open Corridor Lab JSON editor after changing scenarios or applying edits and variants. Ask before replacing an edited draft.

@@ -951,7 +951,12 @@ repository file dependency. The tabs are:
   links, and paths inside a selected route folder.
   After applying transaction edits or a variant, or changing route selection,
   run the analysis again to populate the cleared preview. Rejected changes
-  keep the current report. For portfolio batches, choose Markdown or JSON.
+  keep the current report. Compare and Pareto retain your selected route
+  file or folder through edits and variants. Choose **Use Embedded** to
+  switch back. If a project's saved routes supply the scenario itself,
+  applying a variant also updates those routes in memory. Exported evidence
+  identifies whether the report used the selection or embedded routes.
+  For portfolio batches, choose Markdown or JSON.
   Switching from CSV shows the completed batch without rerunning it.
 
 For a checkout on Windows, double-click `CorridorLab.pyw` to launch the same
