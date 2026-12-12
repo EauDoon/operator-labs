@@ -39,6 +39,8 @@ from .variants import (
     validate_variant_graph,
 )
 from .canonical import (
+    MAX_SENSITIVITY_ROWS,
+    MAX_SENSITIVITY_VALUES,
     InputError,
     atomic_write_text,
     decimal_text,
@@ -903,6 +905,17 @@ def validate_experiment(name: str, analysis: str, fields: dict[str, str]) -> Exp
             raise InputError(f"experiment {name} ({analysis}): unsupported {axis} {parameter}, "
                              f"choose from {', '.join(allowed)}")
         experiment.fields[axis] = parameter
+    # Even one route must fit. The runner checks the actual route count.
+    combinations = 1
+    for field in ("values",) if len(axes) == 1 else ("values_a", "values_b"):
+        count = len(experiment.fields[field].split(","))
+        if count > MAX_SENSITIVITY_VALUES:
+            raise InputError(f"experiment {name} ({analysis}): {field} has {count} values, "
+                             f"maximum {MAX_SENSITIVITY_VALUES}")
+        combinations *= count
+    if combinations > MAX_SENSITIVITY_ROWS:
+        raise InputError(f"experiment {name} ({analysis}): {combinations} combinations per route "
+                         f"exceed the {MAX_SENSITIVITY_ROWS}-row budget")
     if len(axes) == 2 and experiment.fields["parameter_a"] == experiment.fields["parameter_b"]:
         raise InputError(f"experiment {name} ({analysis}): grid parameters must be distinct")
     return experiment

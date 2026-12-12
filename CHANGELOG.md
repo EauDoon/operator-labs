@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Corridor Lab refuses oversized experiment axes and grids that would exceed the row budget even with one route, before changing a project or draft.
+
 - Corridor Lab rejects out-of-range deadline probabilities and invalid resolution quantile lists before saving new experiments.
 
 - Corridor Lab checks parameter names and duplicate grid axes before saving new experiments from the CLI or desktop.
