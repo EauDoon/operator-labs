@@ -2,8 +2,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from corridor_lab.cli import main as cli_main
+from corridor_lab.gui import CorridorLabApp
 from corridor_lab.gui_controller import CorridorGuiController
 from corridor_lab.projects import PROJECT_MANIFEST_NAME
 from helpers import route, scenario
@@ -83,6 +85,61 @@ class ControllerProjectTests(unittest.TestCase):
                 "typo", "sensitivity", {"parameter": "deadline_hours", "values": "1,2"})
             self.assertIn("typo", str(result.error))
             self.assertEqual(controller.saved_experiment_names(), ("deadline-sweep",))
+
+    def test_project_switch_with_invalid_routes_preserves_working_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(make_project(root / "first")).error)
+            self.assertIsNone(controller.apply_transaction_edits(send_amount="119.00").error)
+            result = controller.run_saved_experiment("deadline-sweep")
+            self.assertIsNone(result.error)
+            active = controller.scenario
+            draft = controller.scenario_draft_text
+            selected = controller.selected_routes
+
+            incoming = root / "second"
+            incoming.mkdir()
+            source, routes = incoming / "scenario.json", incoming / "route.json"
+            source.write_text(json.dumps(scenario(routes=[route("other")])), encoding="utf-8")
+            routes.write_text("{}", encoding="utf-8")
+            self.assertEqual(cli_main(["project", "create", "--directory", str(incoming),
+                                       "--project-id", "second", "--scenario", str(source), "--routes", str(routes)]), 0)
+            rejected = controller.open_project(incoming)
+            self.assertIn("route.json", rejected.error)
+            self.assertEqual(controller.last_error, rejected.error)
+            self.assertIs(controller.scenario, active)
+            self.assertEqual(controller.scenario_draft_text, draft)
+            self.assertTrue(controller.scenario_unsaved)
+            self.assertEqual(controller.selected_routes, selected)
+            self.assertIs(controller.last_report, result.report)
+            self.assertEqual(controller.run_saved_experiment("deadline-sweep").report, result.report)
+
+            routes.write_text(json.dumps(route("repaired")), encoding="utf-8")
+            self.assertEqual(cli_main(["project", "refresh", str(incoming), "--input", "routes"]), 0)
+            self.assertIsNone(controller.open_project(incoming).error)
+            self.assertEqual(controller.project_id, "second")
+            self.assertEqual(controller.selected_routes[0].route_id, "repaired")
+            self.assertIsNone(controller.last_report)
+            self.assertIsNone(controller.baseline_file)
+
+    def test_project_switch_clears_previous_preview_and_empty_selections(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "scenario.json"
+            source.write_text(json.dumps(scenario(routes=[route()])), encoding="utf-8")
+            self.assertEqual(cli_main(["project", "create", "--directory", str(root),
+                                       "--project-id", "fresh", "--scenario", str(source)]), 0)
+            tk = Mock()
+            tk.StringVar.side_effect = lambda **kwargs: Mock()
+            app = CorridorLabApp(Mock(), tk, Mock(), Mock(), Mock(), Mock(), Mock())
+            app.filedialog.askopenfilename.return_value = str(root / PROJECT_MANIFEST_NAME)
+            app._open_project()
+            app.messagebox.showerror.assert_not_called()
+            app.baseline_var.set.assert_called_once_with("")
+            app.selected_experiment_var.set.assert_called_once_with("")
+            app.selected_variant_var.set.assert_called_once_with("")
+            app.preview.delete.assert_called_once_with("1.0", "end")
 
     def test_open_project_loads_inputs_baseline_and_experiments(self):
         with tempfile.TemporaryDirectory() as temporary:

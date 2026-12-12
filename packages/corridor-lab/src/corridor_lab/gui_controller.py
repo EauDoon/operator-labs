@@ -151,6 +151,19 @@ def _normalize_raw(value):
     return value
 
 
+def _read_selected_routes(selected: Path) -> tuple[Route, ...]:
+    if selected.is_file():
+        routes = (load_route(selected),)
+    elif selected.is_dir():
+        routes = tuple(load_route_folder(selected))
+    else:
+        raise InputError(f"route selection is not a file or folder: {selected}")
+    identifiers = [route.route_id for route in routes]
+    if len(identifiers) != len(set(identifiers)):
+        raise InputError("selected routes have duplicate route identifiers")
+    return routes
+
+
 class CorridorGuiController:
     """State and actions used by the GUI without importing Tkinter."""
 
@@ -369,15 +382,7 @@ class CorridorGuiController:
     def load_routes_path(self, path: str | Path) -> ActionResult:
         try:
             selected = Path(path)
-            if selected.is_file():
-                routes = (load_route(selected),)
-            elif selected.is_dir():
-                routes = tuple(load_route_folder(selected))
-            else:
-                raise InputError(f"route selection is not a file or folder: {selected}")
-            identifiers = [route.route_id for route in routes]
-            if len(identifiers) != len(set(identifiers)):
-                raise InputError("selected routes have duplicate route identifiers")
+            routes = _read_selected_routes(selected)
             self.selected_routes = routes
             self.routes_source = str(selected)
             self.routes_path = selected
@@ -480,25 +485,27 @@ class CorridorGuiController:
             loaded = load_project(path)
             if loaded.problems:
                 raise InputError("; ".join(loaded.problems))
-            scenario_result = self.load_scenario_file(loaded.resolved["scenario"])
-            if scenario_result.error is not None:
-                return scenario_result
+            # Validate the selection and any stand-in scenario before replacing
+            # the active scenario, its unsaved edits or the current report.
+            routes_path = loaded.resolved.get("routes")
             stand_in = False
-            if "routes" in loaded.resolved:
-                routes_result = self.load_routes_path(loaded.resolved["routes"])
-                if routes_result.error is not None:
-                    return routes_result
-                # A scenario that embeds no routes takes the saved route
-                # selection, exactly as the project CLI commands do. The
-                # scenario file is untouched: saving the project copies it
-                # unmodified, and report protection still names it.
+            if routes_path is not None:
+                routes = _read_selected_routes(routes_path)
                 merged, stand_in = project_scenario_state(loaded)
                 if stand_in:
                     merged = _normalize_raw(merged)
-                    self.scenario = parse_scenario(copy.deepcopy(merged))
+                    scenario = parse_scenario(copy.deepcopy(merged))
+
+            scenario_result = self.load_scenario_file(loaded.resolved["scenario"])
+            if scenario_result.error is not None:
+                return scenario_result
+            if routes_path is not None:
+                self.selected_routes = routes
+                self.routes_path = routes_path
+                self.routes_source = str(routes_path)
+                if stand_in:
+                    self.scenario = scenario
                     self.scenario_raw = merged
-            else:
-                self.clear_route_selection()
             self.baseline_file = loaded.resolved.get("baseline")
             self.experiments = loaded.manifest.experiments
             self.derived_variants = dict(loaded.manifest.derived_variants or {})
