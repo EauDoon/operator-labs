@@ -151,6 +151,7 @@ class CorridorLabApp:
         self.editor_window = None
         self.editor_text = None
         self.editor_status_var = None
+        self._editor_origin = ""
         # Windows gui-scripts have no console, so the title shows the version.
         root.title(f"Corridor Lab {__version__}")
         root.minsize(880, 600)
@@ -451,10 +452,10 @@ class CorridorLabApp:
 
     def _confirm_input_switch(self) -> bool:
         if not self.controller.has_unsaved_changes():
-            return True
+            return self._confirm_editor_replacement()
         return self.messagebox.askyesno(
             "Discard unsaved changes?",
-            "Switching inputs discards unsaved scenario edits and changes to experiments and variants. "
+            "Switching inputs discards unsaved scenario edits, the open JSON draft and changes to experiments and variants. "
             "Saved files stay unchanged. Continue?",
             parent=self.root,
         )
@@ -467,6 +468,7 @@ class CorridorLabApp:
             self._show_error(result.error)
             return
         self._refresh_transaction_fields()
+        self._refresh_open_editor()
         self.scenario_var.set(self.controller.scenario_source)
         self.routes_var.set(self.controller.routes_source)
         self.baseline_var.set("")
@@ -509,7 +511,8 @@ class CorridorLabApp:
         self.ttk.Label(controls, textvariable=self.editor_status_var, wraplength=350).grid(row=0, column=3, sticky="w", padx=(12, 0))
         self.editor_text = self.scrolledtext.ScrolledText(editor, wrap="none", undo=True, font=("TkFixedFont", 10))
         self.editor_text.grid(row=2, column=0, sticky="nsew", padx=12, pady=(0, 8))
-        self.editor_text.insert("1.0", self.controller.scenario_draft_text)
+        self._editor_origin = self.controller.scenario_draft_text
+        self.editor_text.insert("1.0", self._editor_origin)
         self.editor_text.bind("<Control-Return>", self._validate_editor_shortcut)
         self.editor_text.bind("<Control-s>", self._save_editor_shortcut)
         editor.protocol("WM_DELETE_WINDOW", self._close_editor)
@@ -521,6 +524,7 @@ class CorridorLabApp:
         self.editor_window = None
         self.editor_text = None
         self.editor_status_var = None
+        self._editor_origin = ""
 
     def _editor_contents(self) -> str:
         return self.editor_text.get("1.0", "end-1c")
@@ -528,6 +532,23 @@ class CorridorLabApp:
     def _replace_editor_contents(self, text: str) -> None:
         self.editor_text.delete("1.0", "end")
         self.editor_text.insert("1.0", text)
+
+    def _confirm_editor_replacement(self) -> bool:
+        if self.editor_text is None or self._editor_contents() == self._editor_origin:
+            return True
+        return self.messagebox.askyesno(
+            "Replace the open JSON draft?",
+            "Continuing will replace the text you edited. Cancel to keep the draft or save it first.",
+            parent=self.root,
+        )
+
+    def _refresh_open_editor(self) -> None:
+        if self.editor_text is None:
+            return
+        self._editor_origin = self.controller.scenario_draft_text
+        self._replace_editor_contents(self._editor_origin)
+        self.editor_text.edit_reset()
+        self.editor_status_var.set("Editor updated from the current scenario.")
 
     def _load_editor_template(self) -> None:
         self._replace_editor_contents(self.controller.load_fictional_template())
@@ -547,6 +568,7 @@ class CorridorLabApp:
         self.routes_var.set(self.controller.routes_source)
         self._refresh_transaction_fields()
         self._set_preview("Scenario validated and active. Choose Compare, Evaluate Embedded, or open the Investigate tab.\n")
+        self._editor_origin = self.controller.scenario_draft_text
         self.editor_status_var.set("Scenario validated and active. No scenario file was written.")
         self.status_var.set("Validated in-memory fictional scenario is active (unsaved draft). External route selection was cleared.")
 
@@ -580,6 +602,7 @@ class CorridorLabApp:
             self._show_error(result.error)
             return
         self._refresh_transaction_fields()
+        self._refresh_open_editor()
         self.scenario_var.set(self.controller.scenario_source)
         self.routes_var.set(self.controller.routes_source)
         self.baseline_var.set("")
@@ -603,6 +626,8 @@ class CorridorLabApp:
         if self.controller.scenario is None:
             self._show_error("Load a fictional scenario or the built-in demo before editing the transaction.")
             return
+        if not self._confirm_editor_replacement():
+            return
         result = self.controller.apply_transaction_edits(
             self.send_amount_var.get() or None,
             self.deadline_var.get() or None,
@@ -613,6 +638,7 @@ class CorridorLabApp:
             self._show_error(result.error)
             return
         self._refresh_transaction_fields()
+        self._refresh_open_editor()
         self.scenario_var.set(self.controller.scenario_source)
         self.status_var.set("Transaction edits applied in memory (unsaved draft). The previous report was cleared.")
 
@@ -711,6 +737,7 @@ class CorridorLabApp:
             self._show_error(result.error)
             return
         self._refresh_transaction_fields()
+        self._refresh_open_editor()
         self.scenario_var.set(self.controller.scenario_source)
         self.routes_var.set(self.controller.routes_source)
         self.baseline_var.set(str(self.controller.baseline_file or ""))
@@ -779,11 +806,14 @@ class CorridorLabApp:
         if not name:
             self._show_error("Choose a derived variant to apply.")
             return
+        if not self._confirm_editor_replacement():
+            return
         result = self.controller.apply_variant(name)
         if result.error is not None:
             self._show_error(result.error)
             return
         self._refresh_transaction_fields()
+        self._refresh_open_editor()
         self.scenario_var.set(self.controller.scenario_source)
         self.status_var.set(f"Variant {name} applied in memory (unsaved). The previous report was cleared; rerun analyses against it.")
 
