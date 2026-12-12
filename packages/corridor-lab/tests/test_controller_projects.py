@@ -184,6 +184,33 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertEqual(result.report, combined["items"][0]["report"])
             self.assertIn(str(project_root / "inputs" / "scenario.json"), [str(path) for path in controller.last_report_inputs])
 
+    def test_portfolio_evidence_ignores_the_open_project_until_project_work_resumes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = make_project(root / "project")
+            portfolio = root / "portfolio"
+            portfolio.mkdir()
+            (portfolio / "one.json").write_text(json.dumps(scenario(routes=[route("batch")])), encoding="utf-8")
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(project).error)
+            self.assertIsNone(controller.diff_against_baseline(controller.baseline_file).error)
+            self.assertIsNone(controller.run_portfolio_batch(portfolio, False, False).error)
+            evidence = root / "batch.json"
+            self.assertIsNone(controller.export_evidence(evidence).error)
+            inputs = json.loads(evidence.read_text(encoding="utf-8"))["inputs"]
+            self.assertEqual(inputs["scenario"], f"each JSON scenario in {portfolio}")
+            self.assertEqual(inputs["routes"], "routes embedded in each scenario")
+            self.assertIsNone(inputs["baseline"])
+            self.assertIsNone(inputs["project"])
+            self.assertNotIn("project_inputs", inputs)
+
+            self.assertIsNone(controller.compare().error)
+            next_evidence = root / "comparison.json"
+            self.assertIsNone(controller.export_evidence(next_evidence).error)
+            resumed = json.loads(next_evidence.read_text(encoding="utf-8"))["inputs"]
+            self.assertEqual(resumed["project"], str(project))
+            self.assertEqual(resumed["project_inputs"], controller.project_inputs)
+
     def test_evidence_keeps_the_analysed_inputs_until_rerun_after_save_as(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
