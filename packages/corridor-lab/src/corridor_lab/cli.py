@@ -549,6 +549,8 @@ def _project_run_variants(args: argparse.Namespace) -> int:
     if experiment is None:
         raise InputError(f"no saved experiment named {args.experiment}")
     chosen = _project_variant_arguments(args, derived)
+    if not chosen:
+        raise InputError("no derived variants to run, use project add-variant first")
     items: list[dict[str, object]] = []
     for index, name in enumerate(chosen, start=1):
         try:
@@ -577,10 +579,12 @@ def _project_run(args: argparse.Namespace) -> int:
     destinations = _protect_project_destinations(args, loaded)
     raw, saved_routes = project_scenario_state(loaded)
     scenario = parse_scenario(raw)
-    chosen = args.experiment or [experiment.name for experiment in loaded.manifest.experiments]
+    chosen = set(args.experiment) if args.experiment else {item.name for item in loaded.manifest.experiments}
+    if not chosen:
+        raise InputError("no saved experiments to run, use project add-experiment first")
     selected = [experiment for experiment in loaded.manifest.experiments if experiment.name in chosen]
     if len(selected) != len(chosen):
-        missing = sorted(set(chosen) - {experiment.name for experiment in selected})
+        missing = sorted(chosen - {experiment.name for experiment in selected})
         raise InputError(f"no saved experiment named {', '.join(missing)}")
     items: list[dict[str, object]] = []
     for index, experiment in enumerate(selected, start=1):
