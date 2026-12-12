@@ -37,7 +37,7 @@ from .comparison import compare_routes, evaluate_scenario, pareto_frontier
 from .model import evaluate_route
 from .projects import (
     ProjectManifest,
-    VARIABLE_ANALYSES,
+    ROW_LIMITED_ANALYSES,
     check_experiment_rows,
     create_project,
     execute_experiment,
@@ -452,7 +452,7 @@ def _project_experiment_args(raws: list[str] | None, scenario: Path, routes: Pat
     names = [experiment.name for experiment in experiments]
     if len(names) != len(set(names)):
         raise InputError("experiment names must be unique")
-    if any(item.analysis in VARIABLE_ANALYSES for item in experiments):
+    if any(item.analysis in ROW_LIMITED_ANALYSES for item in experiments):
         raw, _ = scenario_with_project_routes(scenario, routes)
         route_count = len(parse_scenario(raw).routes)
         for item in experiments:

@@ -69,6 +69,7 @@ MAX_FOLDER_FILES = 64
 ANALYSES = ("sensitivity", "transaction-sweep", "transaction-grid", "stress-grid",
             "deadline-target", "resolution-quantiles")
 VARIABLE_ANALYSES = ("sensitivity", "transaction-sweep", "transaction-grid", "stress-grid")
+ROW_LIMITED_ANALYSES = (*VARIABLE_ANALYSES, "resolution-quantiles")
 
 
 @dataclass(frozen=True)
@@ -919,10 +920,13 @@ def validate_experiment(name: str, analysis: str, fields: dict[str, str]) -> Exp
 
 def check_experiment_rows(experiment: Experiment, route_count: int) -> None:
     """Check the shared per-axis and per-experiment budgets before staging changes."""
-    if experiment.analysis not in VARIABLE_ANALYSES:
+    if experiment.analysis not in ROW_LIMITED_ANALYSES:
         return
     name, analysis = experiment.name, experiment.analysis
-    fields = ("values",) if "values" in experiment.fields else ("values_a", "values_b")
+    if analysis == "resolution-quantiles":
+        fields = ("probabilities",)
+    else:
+        fields = ("values",) if "values" in experiment.fields else ("values_a", "values_b")
     combinations = 1
     for field in fields:
         count = len(experiment.fields[field].split(","))
@@ -935,7 +939,8 @@ def check_experiment_rows(experiment: Experiment, route_count: int) -> None:
                          f"exceed the {MAX_SENSITIVITY_ROWS}-row budget")
     rows = combinations * route_count
     if rows > MAX_SENSITIVITY_ROWS:
-        raise InputError(f"experiment {name} ({analysis}): {combinations} combinations across "
+        unit = "probabilities" if analysis == "resolution-quantiles" else "combinations"
+        raise InputError(f"experiment {name} ({analysis}): {combinations} {unit} across "
                          f"{route_count} routes need {rows} rows, maximum {MAX_SENSITIVITY_ROWS}")
 
 
