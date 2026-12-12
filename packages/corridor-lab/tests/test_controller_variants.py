@@ -7,7 +7,7 @@ from pathlib import Path
 
 from corridor_lab.cli import main as cli_main
 from corridor_lab.gui_controller import CorridorGuiController
-from corridor_lab.projects import PROJECT_MANIFEST_NAME
+from corridor_lab.projects import MAX_VARIANTS, PROJECT_MANIFEST_NAME, load_project
 from helpers import route, scenario
 
 
@@ -94,6 +94,53 @@ class ControllerVariantTests(unittest.TestCase):
             self.assertEqual(cli_main(["project", "compare-variants", str(project_root), "--format", "json", "--output", str(cli_comparison)]), 0)
             self.assertEqual(diff.report, json.loads(cli_diff.read_text(encoding="utf-8")))
             self.assertEqual(comparison.report, json.loads(cli_comparison.read_text(encoding="utf-8")))
+
+    def test_save_project_preserves_file_and_derived_variants_on_transfer(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(StringIO()):
+            root = Path(temporary)
+            source, destination = root / "sender", root / "recipient"
+            source.mkdir()
+            destination.mkdir()
+            base, alternative = source / "base.json", source / "alternative.json"
+            base.write_text(json.dumps(scenario(routes=[route("base")])), encoding="utf-8")
+            alternative.write_text(json.dumps(scenario(routes=[route("other")])), encoding="utf-8")
+            original = alternative.read_bytes()
+            self.assertEqual(cli_main(["project", "create", "--directory", str(source), "--project-id", "sender",
+                                       "--scenario", str(base), "--variant", f"alternate={alternative}"]), 0)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(source).error)
+            self.assertIsNone(controller.add_variant("wide", {"transaction": {"volume_per_period": "500"}}).error)
+            self.assertIsNone(controller.save_project(destination, "recipient").error)
+            source.rename(root / "offline")
+            copied = load_project(destination)
+            self.assertFalse(copied.problems)
+            self.assertIn("alternate", copied.manifest.variants)
+            self.assertEqual(copied.resolved["variant alternate"].read_bytes(), original)
+            self.assertEqual(set(copied.manifest.derived_variants), {"wide"})
+            fresh = CorridorGuiController()
+            self.assertIsNone(fresh.open_project(destination).error)
+            self.assertEqual(fresh.variant_names(), ("wide",))
+            self.assertIsNone(fresh.apply_variant("wide").error)
+            self.assertEqual(fresh.transaction_fields()["volume_per_period"], "500")
+
+    def test_file_variants_reserve_names_and_count_toward_the_desktop_limit(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(StringIO()):
+            root = Path(temporary)
+            base = root / "base.json"
+            base.write_text(json.dumps(scenario(routes=[route()])), encoding="utf-8")
+            args = ["project", "create", "--directory", str(root), "--project-id", "mixed", "--scenario", str(base)]
+            for index in range(MAX_VARIANTS - 1):
+                args.extend(["--variant", f"file-{index}={base}"])
+            self.assertEqual(cli_main(args), 0)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(root).error)
+            changes = {"transaction": {"deadline_hours": "5"}}
+            self.assertIn("file-0", str(controller.add_variant("file-0", changes).error))
+            self.assertIsNone(controller.add_variant("fits", changes).error)
+            self.assertIn(str(MAX_VARIANTS), str(controller.add_variant("extra", changes).error))
+            self.assertEqual(controller.variant_names(), ("fits",))
+            self.assertIsNone(controller.open_project(make_variant_project(root / "next")).error)
+            self.assertIsNone(controller.add_variant("file-0", changes).error)
 
     def test_staged_variant_persists_through_save_project(self):
         with tempfile.TemporaryDirectory() as temporary, redirect_stdout(StringIO()):
