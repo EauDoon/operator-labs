@@ -201,6 +201,19 @@ class CorridorGuiController:
         self.project_base_raw: dict | None = None
         # Verified inputs of the open project, recorded in exported evidence.
         self.project_inputs: list[dict[str, object]] | None = None
+        self._remember_saved_settings()
+
+    def _remember_saved_settings(self) -> None:
+        self._saved_experiments = self.experiments
+        self._saved_variants = self.derived_variants.copy()
+
+    def has_unsaved_changes(self) -> bool:
+        """Project saves persist settings but leave edits to the active scenario in memory."""
+        return (
+            self.scenario_unsaved
+            or self.experiments != self._saved_experiments
+            or self.derived_variants != self._saved_variants
+        )
 
     def _report_inputs(self, *, include_routes: bool) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
         inputs: list[Path] = []
@@ -525,6 +538,7 @@ class CorridorGuiController:
             self.project_path = loaded.path.parent
             self.project_id = loaded.manifest.project_id
             self.project_inputs = project_input_records(loaded.manifest)
+            self._remember_saved_settings()
             return ActionResult(
                 {
                     "project_id": loaded.manifest.project_id,
@@ -567,6 +581,7 @@ class CorridorGuiController:
             self.project_path = target
             self.project_id = manifest.project_id
             self.project_inputs = project_input_records(manifest)
+            self._remember_saved_settings()
             return ActionResult({}, None)
         except (InputError, OSError, ValueError, DecimalException) as exc:
             return self._failure(exc)

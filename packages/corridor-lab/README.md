@@ -1075,7 +1075,7 @@ The desktop’s **Save Project As** copies named variant files added with `--var
 
 After **Save Project As**, the open desktop session uses the copy’s scenario file, routes, baseline and variant files. You can disconnect the original folder and save another copy without reopening. Unsaved scenario edits stay in memory. The project copies the file on disk.
 
-Loading a standalone scenario file or the built-in demo closes the current project and clears its baseline, experiments and variants from the desktop. If you have unsaved edits, experiments or derived variants, the desktop asks before switching. A failed load leaves your work in place. Use **Open Project** to return to saved settings.
+Loading a standalone scenario file or the built-in demo closes the current project and clears its baseline, experiments and variants from the desktop. The desktop asks before discarding active scenario edits or changes to experiments and derived variants. This also applies when you open or reopen a project. Cancel to keep your edits and current report. Saving a project records the settings and copies the source files. Edits to the active scenario remain in memory. A failed load leaves your work in place. Use **Open Project** to return to saved settings.
 
 In the desktop app, **Open Project** keeps your current scenario, unsaved edits and report if the new project fails to load. After a successful switch, the report preview clears and the baseline, experiments and variants reflect the newly opened project.
 

@@ -232,6 +232,7 @@ class ControllerProjectTests(unittest.TestCase):
             app.baseline_var.set.assert_not_called()
             self.assertTrue(controller.scenario_unsaved)
             self.assertEqual(controller.scenario_draft_text, draft)
+            self.assertTrue(controller.has_unsaved_changes())
             self.assertIn("unsaved", controller.scenario_source)
             self.assertIn(str(destination / "inputs" / "scenario.json"), controller.scenario_source)
             self.assertIsNotNone(controller.save_project(destination, "refused").error)
@@ -347,6 +348,73 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertEqual(controller.project_id, "fictional-gui-project")
             self.assertEqual(controller.variant_names(), ("short",))
             self.assertIs(controller.last_report, previous)
+
+    def test_open_project_keeps_work_after_cancel_or_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tk = Mock()
+            tk.StringVar.side_effect = lambda **kwargs: Mock()
+            app = CorridorLabApp(Mock(), tk, Mock(), Mock(), Mock(), Mock(), Mock())
+            controller = app.controller
+            first = make_project(root / "first")
+            second = make_project(root / "second")
+            self.assertIsNone(controller.open_project(first).error)
+            self.assertIsNone(controller.apply_transaction_edits(send_amount="119.00").error)
+            previous = controller.compare().report
+            draft = controller.scenario_draft_text
+            app.filedialog.askopenfilename.return_value = ""
+            app._open_project()
+            app.messagebox.askyesno.assert_not_called()
+            app.filedialog.askopenfilename.return_value = str(second)
+            app.messagebox.askyesno.return_value = False
+            app._open_project()
+            app.messagebox.askyesno.assert_called_once()
+            app.messagebox.askyesno.return_value = True
+            app.filedialog.askopenfilename.return_value = str(root / "missing.json")
+            app._open_project()
+            app.messagebox.showerror.assert_called_once()
+            self.assertIs(controller.last_report, previous)
+            self.assertEqual(controller.scenario_draft_text, draft)
+            self.assertTrue(controller.scenario_unsaved)
+            self.assertEqual(controller.project_source, str(first))
+            app.filedialog.askopenfilename.return_value = str(second)
+            app._open_project()
+            self.assertEqual(app.messagebox.askyesno.call_count, 3)
+            self.assertEqual(controller.project_source, str(second))
+            self.assertIsNone(controller.last_report)
+            self.assertFalse(controller.scenario_unsaved)
+
+    def test_confirm_only_unsaved_settings_including_last_experiment_removal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tk = Mock()
+            tk.StringVar.side_effect = lambda **kwargs: Mock()
+            app = CorridorLabApp(Mock(), tk, Mock(), Mock(), Mock(), Mock(), Mock())
+            controller = app.controller
+            manifest = make_project(root / "source")
+            app.filedialog.askopenfilename.return_value = str(manifest)
+            app.messagebox.askyesno.return_value = False
+            app._open_project()
+            app._open_project()
+            app.messagebox.askyesno.assert_not_called()
+            self.assertIsNone(controller.remove_saved_experiment("deadline-sweep").error)
+            app._open_project()
+            app._load_demo()
+            app._choose_scenario()
+            self.assertEqual(app.messagebox.askyesno.call_count, 3)
+            self.assertEqual(controller.saved_experiment_names(), ())
+            self.assertEqual(controller.project_source, str(manifest))
+            self.assertIsNone(controller.add_variant("short", {"transaction": {"deadline_hours": "2"}}).error)
+            self.assertIsNotNone(controller.save_project(root / "missing", "copy").error)
+            app._open_project()
+            self.assertEqual(controller.variant_names(), ("short",))
+            copy = root / "copy"
+            copy.mkdir()
+            self.assertIsNone(controller.save_project(copy, "copy").error)
+            app.messagebox.askyesno.reset_mock()
+            app._open_project()
+            app.messagebox.askyesno.assert_not_called()
+            self.assertEqual(controller.saved_experiment_names(), ("deadline-sweep",))
 
     def test_standalone_demo_cannot_save_a_previously_open_scenario(self):
         with tempfile.TemporaryDirectory() as temporary:
