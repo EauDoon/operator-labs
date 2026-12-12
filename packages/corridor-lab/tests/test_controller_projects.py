@@ -11,7 +11,7 @@ from corridor_lab.projects import PROJECT_MANIFEST_NAME
 from helpers import route, scenario
 
 
-def make_project(root: Path, *, with_routes: bool = True, with_baseline: bool = True) -> Path:
+def make_project(root: Path, *, with_routes: bool = True, with_baseline: bool = True, with_variant: bool = False) -> Path:
     inputs = root / "inputs"
     inputs.mkdir(parents=True, exist_ok=True)
     scenario_path = inputs / "scenario.json"
@@ -27,6 +27,7 @@ def make_project(root: Path, *, with_routes: bool = True, with_baseline: bool = 
         baseline_path.write_text(json.dumps(scenario(routes=[route("fictional-embedded")])), encoding="utf-8")
     manifest = cli_main(["project", "create", "--directory", str(root), "--project-id", "fictional-gui-project",
                          "--scenario", str(scenario_path),
+                         *(["--variant", f"reference={scenario_path}"] if with_variant else []),
                          *(["--routes", str(routes_path)] if routes_path else []),
                          *(["--baseline", str(baseline_path)] if baseline_path else []),
                          "--experiment", "deadline-sweep:transaction-sweep:parameter=deadline_hours;values=1,2,8"])
@@ -182,6 +183,60 @@ class ControllerProjectTests(unittest.TestCase):
             combined = json.loads(cli_output.read_text(encoding="utf-8"))
             self.assertEqual(result.report, combined["items"][0]["report"])
             self.assertIn(str(project_root / "inputs" / "scenario.json"), [str(path) for path in controller.last_report_inputs])
+
+    def test_save_as_uses_copied_inputs_when_original_goes_offline(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, saved, third = root / "source", root / "saved", root / "third"
+            manifest = make_project(source, with_variant=True)
+            saved.mkdir()
+            third.mkdir()
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(manifest).error)
+            app = Mock(controller=controller)
+            app.baseline_var.get.return_value = str(controller.baseline_file)
+            app.filedialog.askdirectory.return_value = str(saved)
+            app.simpledialog.askstring.side_effect = ["copied", ""]
+            CorridorLabApp._save_project(app)
+            app._show_error.assert_not_called()
+            source.rename(root / "offline")
+            inputs = saved / "inputs"
+            self.assertEqual(controller.scenario_file, inputs / "scenario.json")
+            self.assertEqual(controller.file_variants, {"reference": inputs / "scenario.json"})
+            self.assertEqual(controller.routes_path, inputs / "routes")
+            self.assertEqual(controller.baseline_file, inputs / "baseline.json")
+            app.scenario_var.set.assert_called_once_with(str(controller.scenario_file))
+            app.routes_var.set.assert_called_once_with(str(controller.routes_path))
+            app.baseline_var.set.assert_called_once_with(str(controller.baseline_file))
+            self.assertIsNone(controller.diff_against_baseline(controller.baseline_file).error)
+            self.assertIsNone(controller.save_project(third, "third").error)
+            saved.rename(root / "second-offline")
+            self.assertIsNone(controller.run_saved_experiment("deadline-sweep").error)
+            self.assertIsNone(CorridorGuiController().open_project(third).error)
+
+    def test_save_as_preserves_edits_and_a_pending_baseline_selection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(make_project(root / "source")).error)
+            self.assertIsNone(controller.apply_transaction_edits(deadline_hours="7").error)
+            draft = controller.scenario_draft_text
+            destination = root / "copy"
+            destination.mkdir()
+            app = Mock(controller=controller)
+            app.baseline_var.get.return_value = str(root / "pending.json")
+            app.filedialog.askdirectory.return_value = str(destination)
+            app.simpledialog.askstring.side_effect = ["copy", ""]
+            CorridorLabApp._save_project(app)
+            app._show_error.assert_not_called()
+            app.baseline_var.set.assert_not_called()
+            self.assertTrue(controller.scenario_unsaved)
+            self.assertEqual(controller.scenario_draft_text, draft)
+            self.assertIn("unsaved", controller.scenario_source)
+            self.assertIn(str(destination / "inputs" / "scenario.json"), controller.scenario_source)
+            self.assertIsNotNone(controller.save_project(destination, "refused").error)
+            self.assertEqual(controller.project_id, "copy")
+            self.assertEqual(controller.scenario_file, destination / "inputs" / "scenario.json")
 
     def test_staged_experiments_persist_through_save_project(self):
         with tempfile.TemporaryDirectory() as temporary, __import__("contextlib").redirect_stdout(__import__("io").StringIO()):

@@ -545,6 +545,17 @@ class CorridorGuiController:
                 experiments=self.experiments, variants=self.file_variants or None,
                 derived_variants=self.derived_variants or None,
             )
+            # Follow the committed copy without reopening it and losing in-memory edits.
+            previous = str(self.scenario_file)
+            self.scenario_file = target / manifest.scenario.path
+            prefix, match, suffix = self.scenario_source.rpartition(previous)
+            if match and (not prefix or prefix.endswith(" applied to ")):
+                self.scenario_source = f"{prefix}{self.scenario_file}{suffix}"
+            if manifest.routes is not None:
+                self.routes_path = target / manifest.routes.path
+                self.routes_source = str(self.routes_path)
+            self.baseline_file = target / manifest.baseline.path if manifest.baseline is not None else None
+            self.file_variants = {name: target / ref.path for name, ref in manifest.variants.items()}
             self.project_source = str(target / "corridor-lab.project.json")
             self.project_path = target
             self.project_id = manifest.project_id
