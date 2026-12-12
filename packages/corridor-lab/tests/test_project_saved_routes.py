@@ -166,6 +166,11 @@ class SavedRoutesControllerTests(unittest.TestCase):
             added = controller.add_variant("cheap", {"routes": {"fictional-linked-instant": {"fixed_fee_send": "1"}}})
             self.assertIsNone(added.error)
             self.assertIsNone(controller.apply_variant("cheap").error)
+            self.assertIsNone(controller.apply_transaction_edits("1100.00").error)
+            compared = controller.compare()
+            self.assertIsNone(compared.error)
+            linked = next(row for row in compared.report["routes"] if row["route_id"] == "fictional-linked-instant")
+            self.assertEqual(linked["declared_inputs"]["route"]["fixed_fee_send"], "1")
             self.assertIsNone(controller.compare_variants().error)
             destination = root / "saved"
             destination.mkdir()
