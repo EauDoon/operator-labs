@@ -723,10 +723,15 @@ class CorridorLabApp:
         if not project_id or not project_id.strip():
             return
         description = self.simpledialog.askstring("Save project", "Optional description:", parent=self.root) or ""
+        previous_baseline = str(self.controller.baseline_file or "")
         result = self.controller.save_project(destination, project_id.strip(), description.strip())
         if result.error is not None:
             self._show_error(result.error)
             return
+        self.scenario_var.set(self.controller.scenario_source)
+        self.routes_var.set(self.controller.routes_source)
+        if self.baseline_var.get() == previous_baseline:
+            self.baseline_var.set(str(self.controller.baseline_file or ""))
         self.status_var.set(f"Project saved to {self.controller.project_source}. Settings and inputs were copied explicitly.")
 
     def _refresh_saved_experiments(self) -> None:
