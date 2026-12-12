@@ -360,7 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_variants = project_commands.add_parser("run-variants", help="run one saved experiment across named variants")
     run_variants.add_argument("project")
     run_variants.add_argument("--experiment", required=True)
-    run_variants.add_argument("--variant", action="append", help="run only these derived variants")
+    run_variants.add_argument("--variant", action="append", help="run each selected derived variant once, in first selection order")
     run_variants.add_argument("--format", choices=("json", "markdown"), default=None)
     run_variants.add_argument("--output", help="write the combined report to this UTF-8 path outside the project")
     run_variants.add_argument("--evidence", help=PROJECT_EVIDENCE_HELP)
@@ -658,7 +658,8 @@ def _show_variant_format(explicit: str | None, output: str | None) -> str:
 
 
 def _project_variant_arguments(args: argparse.Namespace, derived: dict[str, Any]) -> list[str]:
-    chosen = args.variant or sorted(derived)
+    # A repeated selection still names one case. Keep the first requested run order.
+    chosen = list(dict.fromkeys(args.variant)) if args.variant else sorted(derived)
     unknown = sorted(set(chosen) - set(derived))
     if unknown:
         raise InputError(f"no derived variant named {', '.join(unknown)}")

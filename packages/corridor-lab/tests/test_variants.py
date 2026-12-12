@@ -306,6 +306,21 @@ class ChainedVariantTests(unittest.TestCase):
             runs = {item["variant"]: item for item in json.loads(out.getvalue())["items"]}
             self.assertEqual(sorted(runs), ["tight", "tight-plus-fee"])
             self.assertEqual(runs["tight-plus-fee"]["status"], "pass")
+            # Repeated choices must not weight a case twice in the report or saved evidence.
+            evidence = root / "selection.json"
+            result = StringIO()
+            args = ["project", "run-variants", str(project_root), "--experiment", "sweep",
+                    "--format", "json", "--evidence", str(evidence),
+                    "--variant", "tight-plus-fee", "--variant", "tight", "--variant", "tight-plus-fee"]
+            with redirect_stdout(result):
+                self.assertEqual(cli_main(args), 0)
+            selected = json.loads(result.getvalue())
+            self.assertEqual([(item["id"], item["variant"]) for item in selected["items"]],
+                             [("variant-0001", "tight-plus-fee"), ("variant-0002", "tight")])
+            saved = evidence.read_bytes()
+            self.assertEqual(json.loads(saved)["report"], selected)
+            self.assertEqual(cli_main([*args, "--variant", "unknown"]), 2)
+            self.assertEqual(evidence.read_bytes(), saved)
             tight_costs = [row["expected_sender_cost"] for row in runs["tight"]["report"]["rows"]]
             chained_costs = [row["expected_sender_cost"] for row in runs["tight-plus-fee"]["report"]["rows"]]
             self.assertEqual(len(tight_costs), len(chained_costs))

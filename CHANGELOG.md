@@ -12,6 +12,10 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+### Fixed
+
+- Corridor Lab runs each selected project variant once and preserves the first requested order when a name is repeated.
+
 ### Added
 
 - Corridor Lab correctly materializes a selected variant named `scenario` and distinguishes both cases when a variant shares a base label in a comparison or robustness review.
