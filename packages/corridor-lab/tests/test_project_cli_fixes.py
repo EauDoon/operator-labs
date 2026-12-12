@@ -110,6 +110,33 @@ class ExperimentAuthoringTests(unittest.TestCase):
                                      f"{grid};values_a={values(8)};values_b={values(64)}")
             self.assertEqual(code, 0, error)
 
+    def test_quantile_route_budget_at_save_refresh_and_replacement(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            routes = [route(f"route-{i}") for i in range(9)]
+            project = create_project(Path(temporary), scenario(routes=routes[:8]))
+            manifest = project / PROJECT_MANIFEST_NAME
+
+            def quantiles(count):
+                return "arrival:resolution-quantiles:probabilities=" + ",".join(
+                    f"0.{i:02d}" for i in range(1, count + 1))
+
+            code, _, error = run_cli("project", "add-experiment", project, "--experiment", quantiles(64))
+            self.assertEqual(code, 0, error)
+            code, output, error = run_cli("project", "run", project, "--format", "json")
+            self.assertEqual(code, 0, error)
+            self.assertEqual(len(json.loads(output)["items"][0]["report"]["rows"]), 512)
+            (project / "inputs" / "scenario.json").write_text(json.dumps(scenario(routes=routes)), encoding="utf-8")
+            code, _, warning = run_cli("project", "refresh", project, "--input", "scenario")
+            self.assertEqual(code, 0, warning)
+            self.assertRegex(warning, "arrival .*576 rows")
+            args = ("project", "replace-experiment", project, "--experiment")
+            self.assertEqual(run_cli(*args, quantiles(56))[0], 0)
+            before = manifest.read_bytes()
+            code, _, error = run_cli(*args, quantiles(57))
+            self.assertEqual(code, 2)
+            self.assertIn("513", error)
+            self.assertEqual(manifest.read_bytes(), before)
+
     def test_probability_limits_apply_to_new_experiments_before_writing(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = create_project(Path(temporary), scenario(routes=[route()]))
