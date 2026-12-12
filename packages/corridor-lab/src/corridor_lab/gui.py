@@ -449,18 +449,18 @@ class CorridorLabApp:
         self.status_var.set(success_message)
         self.notebook.select(3)
 
-    def _confirm_standalone_load(self) -> bool:
-        if not (self.controller.scenario_unsaved or self.controller.experiments or self.controller.derived_variants):
+    def _confirm_input_switch(self) -> bool:
+        if not self.controller.has_unsaved_changes():
             return True
         return self.messagebox.askyesno(
-            "Load a standalone scenario?",
-            "Loading another scenario closes the current project and clears unsaved edits, experiments and variants "
-            "from this session. Saved files stay unchanged. Continue?",
+            "Discard unsaved changes?",
+            "Switching inputs discards unsaved scenario edits and changes to experiments and variants. "
+            "Saved files stay unchanged. Continue?",
             parent=self.root,
         )
 
     def _load_demo(self) -> None:
-        if not self._confirm_standalone_load():
+        if not self._confirm_input_switch():
             return
         result = self.controller.load_builtin_demo()
         if result.error is not None:
@@ -573,7 +573,7 @@ class CorridorLabApp:
 
     def _choose_scenario(self) -> None:
         path = self.filedialog.askopenfilename(parent=self.root, title="Select fictional scenario JSON", filetypes=(("JSON files", "*.json"), ("All files", "*.*")))
-        if not path or not self._confirm_standalone_load():
+        if not path or not self._confirm_input_switch():
             return
         result = self.controller.load_scenario_file(path)
         if result.error is not None:
@@ -704,7 +704,7 @@ class CorridorLabApp:
             title="Open corridor-lab project manifest",
             filetypes=(("Corridor Lab project", "corridor-lab.project.json"), ("JSON files", "*.json"), ("All files", "*.*")),
         )
-        if not path:
+        if not path or not self._confirm_input_switch():
             return
         result = self.controller.open_project(path)
         if result.error is not None:
