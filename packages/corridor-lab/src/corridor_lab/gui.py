@@ -696,9 +696,9 @@ class CorridorLabApp:
         self._refresh_transaction_fields()
         self.scenario_var.set(self.controller.scenario_source)
         self.routes_var.set(self.controller.routes_source)
-        if self.controller.baseline_file is not None:
-            self.baseline_var.set(str(self.controller.baseline_file))
+        self.baseline_var.set(str(self.controller.baseline_file or ""))
         self._refresh_saved_experiments()
+        self._set_preview("Project opened. Run an analysis to see its report.\n")
         experiments = result.report["experiments"]
         routes_note = (
             " The scenario embeds no routes, so the project's saved routes stand in for them."
@@ -735,15 +735,15 @@ class CorridorLabApp:
         self.experiments_var.set(
             ", ".join(names) if names else "No saved experiments yet. Open a project or save current settings."
         )
-        if names and self.selected_experiment_var.get() not in names:
-            self.selected_experiment_var.set(names[0])
+        if self.selected_experiment_var.get() not in names:
+            self.selected_experiment_var.set(names[0] if names else "")
         variant_names = self.controller.variant_names()
         self.variant_choice.configure(values=variant_names)
         self.variants_var.set(
             ", ".join(variant_names) if variant_names else "No derived variants yet. Add one with explicit changes."
         )
-        if variant_names and self.selected_variant_var.get() not in variant_names:
-            self.selected_variant_var.set(variant_names[0])
+        if self.selected_variant_var.get() not in variant_names:
+            self.selected_variant_var.set(variant_names[0] if variant_names else "")
 
     def _show_variant_diff(self) -> None:
         name = self.selected_variant_var.get()
