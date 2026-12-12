@@ -184,6 +184,50 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertEqual(result.report, combined["items"][0]["report"])
             self.assertIn(str(project_root / "inputs" / "scenario.json"), [str(path) for path in controller.last_report_inputs])
 
+    def test_evidence_keeps_the_analysed_inputs_until_rerun_after_save_as(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, saved = root / "source", root / "saved"
+            manifest = make_project(source)
+            saved.mkdir()
+            controller = CorridorGuiController()
+
+            def evidence(name):
+                path = root / name
+                self.assertIsNone(controller.export_evidence(path).error)
+                return json.loads(path.read_text(encoding="utf-8"))
+
+            self.assertIsNone(controller.open_project(manifest).error)
+            self.assertIsNone(controller.compare().error)
+            original = evidence("before.json")
+            self.assertEqual(original["inputs"]["project"], str(manifest))
+            self.assertIsNone(controller.save_project(saved, "copy").error)
+            source.rename(root / "offline")
+            self.assertEqual(evidence("again.json"), original)
+            self.assertIsNone(controller.compare().error)
+            inputs = evidence("rerun.json")["inputs"]
+            self.assertEqual(inputs["project"], str(saved / PROJECT_MANIFEST_NAME))
+            self.assertEqual(inputs["scenario"], str(saved / "inputs" / "scenario.json"))
+            self.assertEqual(inputs["routes"], str(saved / "inputs" / "routes"))
+
+    def test_saving_a_standalone_report_does_not_add_project_inputs_retroactively(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scenario_path = root / "standalone.json"
+            scenario_path.write_text(json.dumps(scenario(routes=[route("test")])), encoding="utf-8")
+            saved = root / "saved"
+            saved.mkdir()
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.load_scenario_file(scenario_path).error)
+            self.assertIsNone(controller.compare().error)
+            self.assertIsNone(controller.save_project(saved, "copy").error)
+            path = root / "standalone-evidence.json"
+            self.assertIsNone(controller.export_evidence(path).error)
+            inputs = json.loads(path.read_text(encoding="utf-8"))["inputs"]
+            self.assertIsNone(inputs["project"])
+            self.assertNotIn("project_inputs", inputs)
+            self.assertEqual(inputs["scenario"], str(scenario_path))
+
     def test_save_as_uses_copied_inputs_when_original_goes_offline(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
