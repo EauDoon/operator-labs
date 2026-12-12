@@ -111,6 +111,40 @@ class VariantLibraryTests(unittest.TestCase):
 
 
 class VariantCliTests(unittest.TestCase):
+    def test_project_runs_require_work_and_deduplicate_experiments(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            root = Path(tmp)
+            project = root / "project"
+            project.mkdir()
+            source = project / "scenario.json"
+            source.write_text(json.dumps(scenario(routes=[route()])), encoding="utf-8")
+            self.assertEqual(cli_main(["project", "create", "--directory", str(project), "--project-id", "fictional",
+                                       "--scenario", str(source)]), 0)
+            output, evidence = root / "out.json", root / "proof.json"
+            flags = ["--output", str(output), "--evidence", str(evidence), "--format", "json"]
+
+            def refuse(command, *options):
+                output.write_bytes(b"prior report")
+                evidence.write_bytes(b"prior evidence")
+                self.assertEqual(cli_main(["project", command, str(project), *options, *flags]), 2)
+                self.assertEqual(output.read_bytes(), b"prior report")
+                self.assertEqual(evidence.read_bytes(), b"prior evidence")
+
+            with self.subTest(command="run"):
+                refuse("run")
+            for name in ("first", "second"):
+                self.assertEqual(cli_main(["project", "add-experiment", str(project), "--experiment",
+                                           f"{name}:transaction-sweep:parameter=deadline_hours;values=1,8"]), 0)
+            with self.subTest(command="run-variants"):
+                refuse("run-variants", "--experiment", "first")
+            refuse("run", "--experiment", "first", "--experiment", "missing")
+            self.assertEqual(cli_main(["project", "run", str(project), "--experiment", "second",
+                                       "--experiment", "first", "--experiment", "second", *flags]), 0)
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual([(item["id"], item["name"]) for item in report["items"]],
+                             [("experiment-0001", "first"), ("experiment-0002", "second")])
+            self.assertEqual(json.loads(evidence.read_text(encoding="utf-8"))["report"], report)
+
     def test_add_variant_refuses_to_replace_a_file_variant(self):
         with tempfile.TemporaryDirectory() as temporary, redirect_stdout(StringIO()):
             project_root = Path(temporary)
