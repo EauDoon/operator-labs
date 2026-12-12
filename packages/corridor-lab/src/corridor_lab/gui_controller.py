@@ -172,6 +172,7 @@ class CorridorGuiController:
         self.scenario: Scenario | None = None
         self.scenario_raw: dict | None = None
         self.selected_routes: tuple[Route, ...] = ()
+        self._routes_stand_in = False
         self.scenario_source = "No scenario loaded"
         self.routes_source = "Using routes embedded in the scenario"
         self.scenario_draft_text = self.fictional_template_text()
@@ -187,6 +188,7 @@ class CorridorGuiController:
         # evidence names a diff baseline or a batch directory truthfully.
         self.last_report_baseline = ""
         self.last_report_directory = ""
+        self.last_report_routes_source = ""
 
     def _clear_project(self) -> None:
         """Detach the previous project's inputs and staged settings."""
@@ -236,9 +238,14 @@ class CorridorGuiController:
         report: dict[str, object],
         *,
         routes_inputs: bool = True,
+        uses_selection: bool = False,
         extra_inputs: tuple[Path, ...] = (),
     ) -> ActionResult:
         self.last_report = report
+        # Which routes were analysed is independent of which output paths are reserved.
+        self.last_report_routes_source = (
+            self.routes_source if uses_selection or self._routes_stand_in or not self.selected_routes else ""
+        )
         base_inputs, base_scanned = self._report_inputs(include_routes=routes_inputs)
         self.last_report_inputs = tuple(base_inputs) + tuple(extra_inputs)
         self.last_report_scanned_dirs = base_scanned
@@ -268,7 +275,10 @@ class CorridorGuiController:
         self.scenario_unsaved = unsaved
         if draft_text is not None:
             self.scenario_draft_text = draft_text
-        self.selected_routes = ()
+        # Explicit selections survive edits. If the saved routes supply the
+        # scenario itself, follow any changes made by the applied variant.
+        if self._routes_stand_in:
+            self.selected_routes = scenario.routes
         self.last_report = None
         self.last_error = None
 
@@ -279,8 +289,8 @@ class CorridorGuiController:
             self._install_scenario(scenario, raw, "Built-in fictional Amber to Birch demo", unsaved=False, draft_text=self.fictional_template_text())
             self._clear_project()
             self.scenario_file = None
+            self.clear_route_selection()
             self.routes_source = "Using routes embedded in the built-in demo"
-            self.routes_path = None
             return ActionResult({}, None)
         except (InputError, ValueError, DecimalException) as exc:
             return self._failure(exc)
@@ -293,8 +303,7 @@ class CorridorGuiController:
             self._install_scenario(scenario, value, str(Path(path)), unsaved=False, draft_text=raw.decode("utf-8"))
             self._clear_project()
             self.scenario_file = Path(path)
-            self.routes_source = "Using routes embedded in the scenario"
-            self.routes_path = None
+            self.clear_route_selection()
             return ActionResult({}, None)
         except (InputError, OSError, ValueError, DecimalException) as exc:
             return self._failure(exc)
@@ -313,8 +322,8 @@ class CorridorGuiController:
         except (InputError, ValueError, DecimalException) as exc:
             return self._failure(exc)
         self._install_scenario(candidate, value, "Validated in-memory fictional scenario", unsaved=True, draft_text=text)
+        self.clear_route_selection()
         self.routes_source = "Using routes embedded in the validated scenario"
-        self.routes_path = None
         return ActionResult({}, None)
 
     def transaction_fields(self) -> dict[str, str]:
@@ -406,6 +415,7 @@ class CorridorGuiController:
             selected = Path(path)
             routes = _read_selected_routes(selected)
             self.selected_routes = routes
+            self._routes_stand_in = False
             self.routes_source = str(selected)
             self.routes_path = selected
             self.last_report = None
@@ -416,6 +426,7 @@ class CorridorGuiController:
 
     def clear_route_selection(self) -> None:
         self.selected_routes = ()
+        self._routes_stand_in = False
         self.routes_source = "Using routes embedded in the scenario"
         self.routes_path = None
         self.last_report = None
@@ -425,7 +436,10 @@ class CorridorGuiController:
         try:
             scenario = self._require_scenario()
             routes = self.selected_routes or scenario.routes
-            return self._success(compare_routes(scenario.transaction, routes, scenario.objective, scenario.scenario_id))
+            return self._success(
+                compare_routes(scenario.transaction, routes, scenario.objective, scenario.scenario_id),
+                uses_selection=True,
+            )
         except (InputError, OSError, ValueError, DecimalException) as exc:
             return self._failure(exc)
 
@@ -523,6 +537,7 @@ class CorridorGuiController:
                 return scenario_result
             if routes_path is not None:
                 self.selected_routes = routes
+                self._routes_stand_in = stand_in
                 self.routes_path = routes_path
                 self.routes_source = str(routes_path)
                 if stand_in:
@@ -833,7 +848,10 @@ class CorridorGuiController:
             if not routes:
                 raise InputError("Pareto frontier requires routes embedded in the scenario or a route selection")
             evaluations = [evaluate_route(route, scenario.transaction) for route in sorted(routes, key=lambda item: item.route_id)]
-            return self._success({"report_version": "corridor-lab.pareto/v1", "scenario_id": scenario.scenario_id, "fictional": True, "frontier": pareto_frontier(evaluations)})
+            return self._success(
+                {"report_version": "corridor-lab.pareto/v1", "scenario_id": scenario.scenario_id, "fictional": True, "frontier": pareto_frontier(evaluations)},
+                uses_selection=True,
+            )
         except (InputError, OSError, ValueError, DecimalException) as exc:
             return self._failure(exc)
 
@@ -869,7 +887,7 @@ class CorridorGuiController:
             document = build_evidence(
                 self.last_report,
                 scenario_source=self.scenario_source,
-                routes_source=self.routes_source,
+                routes_source=self.last_report_routes_source,
                 project_source=self.project_source or "",
                 baseline_source=self.last_report_baseline,
                 scenario_directory=self.last_report_directory,

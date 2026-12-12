@@ -359,6 +359,32 @@ class ControllerProjectTests(unittest.TestCase):
         app.scrolledtext.ScrolledText.return_value = editor
         return app
 
+    def test_selected_routes_survive_transaction_and_variant_without_changing_embedded_evaluation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(make_project(root / "project")).error)
+            self.assertIsNone(controller.add_variant("short", {"transaction": {"deadline_hours": "2"}}).error)
+            selected = controller.routes_path
+            for apply in (lambda: controller.apply_transaction_edits("158.00"), lambda: controller.apply_variant("short")):
+                self.assertIsNone(apply().error)
+                self.assertEqual(controller.routes_path, selected)
+                self.assertEqual(controller.compare().report["routes"][0]["route_id"], "fictional-route-one")
+                target = root / "evidence.json"
+                self.assertIsNone(controller.export_evidence(target).error)
+                evidence = json.loads(target.read_text(encoding="utf-8"))
+                self.assertEqual(evidence["inputs"]["routes"], str(selected))
+                self.assertEqual(evidence["report"]["routes"][0]["route_id"], "fictional-route-one")
+                self.assertEqual(controller.pareto().report["frontier"][0]["route_id"], "fictional-route-one")
+                self.assertEqual(controller.evaluate().report["routes"][0]["route_id"], "fictional-embedded")
+                self.assertIsNone(controller.export_evidence(target).error)
+                embedded = json.loads(target.read_text(encoding="utf-8"))
+                self.assertEqual(embedded["inputs"]["routes"], "routes embedded in the scenario")
+                self.assertEqual(controller.compare().report["routes"][0]["route_id"], "fictional-route-one")
+            controller.clear_route_selection()
+            self.assertIsNone(controller.apply_transaction_edits("163.00").error)
+            self.assertEqual(controller.compare().report["routes"][0]["route_id"], "fictional-embedded")
+
     def test_preview_tracks_accepted_edits_variants_and_route_changes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
