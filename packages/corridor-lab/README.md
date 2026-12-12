@@ -949,6 +949,10 @@ repository file dependency. The tabs are:
   As...**); both require a path chosen in a save dialog. Report destinations
   that would replace a tracked input are rejected, including symlinks, hard
   links, and paths inside a selected route folder.
+  After applying transaction edits or a variant, or changing route selection,
+  run the analysis again to populate the cleared preview. Rejected changes
+  keep the current report. For portfolio batches, choose Markdown or JSON.
+  Switching from CSV shows the completed batch without rerunning it.
 
 For a checkout on Windows, double-click `CorridorLab.pyw` to launch the same
 interface without installation. The GUI imports the calculation library

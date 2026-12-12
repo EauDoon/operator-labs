@@ -359,6 +359,61 @@ class ControllerProjectTests(unittest.TestCase):
         app.scrolledtext.ScrolledText.return_value = editor
         return app
 
+    def test_preview_tracks_accepted_edits_variants_and_route_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = self._app_with_editor()
+            controller = app.controller
+            self.assertIsNone(controller.open_project(make_project(root)).error)
+            self.assertIsNone(controller.add_variant("short", {"transaction": {"deadline_hours": "2"}}).error)
+            app.format_var.get.return_value = "json"
+            app._compare()
+            previous = controller.last_report
+            app.send_amount_var.get.return_value = "-5"
+            app.deadline_var.get.return_value = app.volume_var.get.return_value = ""
+            app._apply_transaction_edits()
+            app._select_routes(str(root / "missing"))
+            self.assertIs(controller.last_report, previous)
+            self.assertEqual(json.loads(app.preview.insert.call_args.args[1]), previous)
+
+            app.send_amount_var.get.return_value = "158.00"
+            app.selected_variant_var.get.return_value = "short"
+            for change in (app._apply_transaction_edits, app._clear_routes,
+                           lambda: app._select_routes(str(root / "inputs" / "routes")), app._apply_variant):
+                change()
+                self.assertIsNone(controller.last_report)
+                self.assertIn("Run an analysis", app.preview.insert.call_args.args[1])
+                app._refresh_preview()
+                self.assertIn("Run an analysis", app.preview.insert.call_args.args[1])
+                app._save_report()
+                app.filedialog.asksaveasfilename.assert_not_called()
+                app._compare()
+                self.assertIsNotNone(controller.last_report)
+                self.assertEqual(json.loads(app.preview.insert.call_args.args[1]), controller.last_report)
+
+    def test_batch_preview_replaces_previous_csv_and_recovers_in_json(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = self._app_with_editor()
+            self.assertIsNone(app.controller.open_project(make_project(root)).error)
+            app.format_var.get.return_value = "csv"
+            app._compare()
+            self.assertIn("route_id", app.preview.insert.call_args.args[1])
+            portfolio = root / "portfolio"
+            portfolio.mkdir()
+            (portfolio / "one.json").write_text(json.dumps(scenario(routes=[route()])), encoding="utf-8")
+            app.batch_dir_var.get.return_value = str(portfolio)
+            app.batch_recursive_var.get.return_value = app.batch_include_paths_var.get.return_value = False
+            app._portfolio_batch()
+            self.assertIn("CSV", app.status_var.set.call_args.args[0])
+            self.assertIn("JSON", app.preview.insert.call_args.args[1])
+            self.assertNotIn("route_id", app.preview.insert.call_args.args[1])
+            self.assertIsNotNone(app.controller.save_last_report(root / "batch.csv", "csv").error)
+            self.assertFalse((root / "batch.csv").exists())
+            app.format_var.get.return_value = "json"
+            app._refresh_preview()
+            self.assertEqual(json.loads(app.preview.insert.call_args.args[1])["report_version"], "corridor-lab.batch/v1")
+
     def test_open_editor_tracks_successful_switches_and_keeps_pending_drafts(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

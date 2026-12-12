@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Clear the Corridor Lab preview when changed inputs invalidate a report. Explain how to view a portfolio batch if CSV is selected.
+
 - Refresh the open Corridor Lab JSON editor after changing scenarios or applying edits and variants. Ask before replacing an edited draft.
 
 - Ask before discarding unsaved Corridor Lab changes when opening a project, file or demo. Saved experiments and variants alone no longer trigger a warning.
