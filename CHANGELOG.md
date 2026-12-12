@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Keep the current Corridor Lab project, edits and report intact when another project fails to open. Clear the old preview and any absent selections on a successful switch.
+
 - Check the route count before saving Corridor Lab resolution quantiles and warn when refreshed inputs push a saved experiment over 512 rows.
 
 - Warn when refreshing a Corridor Lab scenario or route selection puts saved experiments over their row budget.
