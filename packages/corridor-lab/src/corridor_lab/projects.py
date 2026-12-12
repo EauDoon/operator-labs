@@ -515,10 +515,15 @@ def refresh_project(path: str | Path, labels: list[str] | tuple[str, ...]) -> Re
         loaded = LoadedProject(path=manifest_path, manifest=refreshed, resolved=resolved, problems=())
         try:
             merged = project_scenario_raw(loaded)
-            parse_scenario(merged)
+            scenario = parse_scenario(merged)
         except (InputError, OSError, ValueError, DecimalException) as exc:
             problems.append(f"project scenario with its saved routes does not validate: {exc}")
         else:
+            for experiment in refreshed.experiments:
+                try:
+                    check_experiment_rows(experiment, len(scenario.routes))
+                except InputError as exc:
+                    warnings.append(f"{exc}. Use project replace-experiment to revise the saved definition.")
             for name in sorted(refreshed.derived_variants or {}):
                 try:
                     parse_scenario(apply_variant_chain(dict(refreshed.derived_variants or {}), name, merged))
