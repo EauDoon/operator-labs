@@ -290,6 +290,80 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertIsNone(controller.save_last_report(outside, "markdown").error)
             self.assertTrue(outside.is_file())
 
+    def test_standalone_file_detaches_project_only_after_validation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            controller = CorridorGuiController()
+            manifest = make_project(root / "source", with_variant=True)
+            self.assertIsNone(controller.open_project(manifest).error)
+            self.assertIsNone(controller.add_variant("short", {"transaction": {"deadline_hours": "2"}}).error)
+            self.assertIsNone(controller.apply_variant("short").error)
+            previous = controller.compare().report
+            self.assertIsNotNone(controller.load_scenario_file(root / "missing.json").error)
+            self.assertIs(controller.last_report, previous)
+            self.assertEqual(controller.active_variant, "short")
+            self.assertEqual(controller.saved_experiment_names(), ("deadline-sweep",))
+
+            new_file = root / "standalone.json"
+            new_file.write_text(json.dumps(scenario(routes=[route("other")])), encoding="utf-8")
+            app = Mock(controller=controller)
+            app.filedialog.askopenfilename.return_value = str(new_file)
+            CorridorLabApp._choose_scenario(app)
+            self.assertIsNone(controller.project_id)
+            self.assertIsNone(controller.project_base_raw)
+            self.assertIsNone(controller.active_variant)
+            self.assertIsNone(controller.baseline_file)
+            self.assertIsNone(controller.last_report)
+            self.assertEqual(controller.saved_experiment_names(), ())
+            self.assertEqual(controller.variant_names(), ())
+            self.assertEqual(controller.file_variants, {})
+            app.baseline_var.set.assert_called_once_with("")
+            app._refresh_saved_experiments.assert_called_once()
+            app._set_preview.assert_called_once()
+            self.assertIsNone(controller.compare().error)
+            evidence = root / "new-evidence.json"
+            self.assertIsNone(controller.export_evidence(evidence).error)
+            inputs = json.loads(evidence.read_text(encoding="utf-8"))["inputs"]
+            self.assertIsNone(inputs["project"])
+            self.assertNotIn("project_inputs", inputs)
+            self.assertIsNone(controller.open_project(manifest).error)
+            self.assertIsNone(controller.run_saved_experiment("deadline-sweep").error)
+
+    def test_cancel_standalone_switch_keeps_staged_work(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tk = Mock()
+            tk.StringVar.side_effect = lambda **kwargs: Mock()
+            app = CorridorLabApp(Mock(), tk, Mock(), Mock(), Mock(), Mock(), Mock())
+            controller = app.controller
+            self.assertIsNone(controller.open_project(make_project(Path(temporary))).error)
+            self.assertIsNone(controller.add_variant("short", {"transaction": {"deadline_hours": "2"}}).error)
+            previous = controller.compare().report
+            app.messagebox.askyesno.return_value = False
+            app._load_demo()
+            app.filedialog.askopenfilename.return_value = "not-opened.json"
+            app._choose_scenario()
+            self.assertEqual(app.messagebox.askyesno.call_count, 2)
+            app.messagebox.showerror.assert_not_called()
+            self.assertEqual(controller.project_id, "fictional-gui-project")
+            self.assertEqual(controller.variant_names(), ("short",))
+            self.assertIs(controller.last_report, previous)
+
+    def test_standalone_demo_cannot_save_a_previously_open_scenario(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(make_project(root / "source")).error)
+            app = Mock(controller=controller)
+            CorridorLabApp._load_demo(app)
+            target = root / "copy"
+            target.mkdir()
+            self.assertIsNotNone(controller.save_project(target, "demo").error)
+            self.assertEqual(list(target.iterdir()), [])
+            self.assertIsNone(controller.scenario_file)
+            self.assertIsNone(controller.project_source)
+            app.baseline_var.set.assert_called_once_with("")
+            app._refresh_saved_experiments.assert_called_once()
+
     def test_save_project_requires_file_backed_scenario(self):
         controller = CorridorGuiController()
         self.assertIsNone(controller.load_builtin_demo().error)

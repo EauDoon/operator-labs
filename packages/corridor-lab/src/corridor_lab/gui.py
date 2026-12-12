@@ -449,7 +449,19 @@ class CorridorLabApp:
         self.status_var.set(success_message)
         self.notebook.select(3)
 
+    def _confirm_standalone_load(self) -> bool:
+        if not (self.controller.scenario_unsaved or self.controller.experiments or self.controller.derived_variants):
+            return True
+        return self.messagebox.askyesno(
+            "Load a standalone scenario?",
+            "Loading another scenario closes the current project and clears unsaved edits, experiments and variants "
+            "from this session. Saved files stay unchanged. Continue?",
+            parent=self.root,
+        )
+
     def _load_demo(self) -> None:
+        if not self._confirm_standalone_load():
+            return
         result = self.controller.load_builtin_demo()
         if result.error is not None:
             self._show_error(result.error)
@@ -457,6 +469,8 @@ class CorridorLabApp:
         self._refresh_transaction_fields()
         self.scenario_var.set(self.controller.scenario_source)
         self.routes_var.set(self.controller.routes_source)
+        self.baseline_var.set("")
+        self._refresh_saved_experiments()
         self._complete(self.controller.compare(), "Built-in fictional demo loaded and compared.")
 
     def _open_editor_shortcut(self, _event: object) -> str:
@@ -559,7 +573,7 @@ class CorridorLabApp:
 
     def _choose_scenario(self) -> None:
         path = self.filedialog.askopenfilename(parent=self.root, title="Select fictional scenario JSON", filetypes=(("JSON files", "*.json"), ("All files", "*.*")))
-        if not path:
+        if not path or not self._confirm_standalone_load():
             return
         result = self.controller.load_scenario_file(path)
         if result.error is not None:
@@ -568,6 +582,9 @@ class CorridorLabApp:
         self._refresh_transaction_fields()
         self.scenario_var.set(self.controller.scenario_source)
         self.routes_var.set(self.controller.routes_source)
+        self.baseline_var.set("")
+        self._refresh_saved_experiments()
+        self._set_preview("Scenario loaded. Run an analysis to see its report.\n")
         self.status_var.set("Scenario loaded. Compare and Pareto use embedded routes unless a route file or folder is selected.")
 
     def _refresh_transaction_fields(self) -> None:
