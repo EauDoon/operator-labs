@@ -172,6 +172,29 @@ class RefreshCliTests(unittest.TestCase):
             self.assertIn("warning: variant cheap no longer applies to the refreshed scenario", stderr)
             self.assertEqual(run_cli("project", "validate", project)[0], 0)
 
+    def test_refresh_warns_for_oversized_saved_grids_without_replacing_them(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = make_project(Path(temporary), embedded_routes=False)
+            axis = ",".join(map(str, range(100, 116)))
+            grid = f"transaction-grid:parameter_a=deadline_hours;values_a={axis};parameter_b=send_amount;values_b={axis}"
+            code, _, error = run_cli("project", "add-experiment", project, "--experiment", f"fits:{grid}",
+                                     "--experiment", f"wide:{grid},116", "--experiment", f"wider:{grid},116,117")
+            self.assertEqual(code, 0, error)
+            before = manifest_without_digests(project)
+            write_json(project / "inputs" / "routes" / "d.json", route("fictional-d"))
+            code, _, warnings = run_cli("project", "refresh", project, "--input", "routes")
+            self.assertEqual(code, 0, warnings)
+            self.assertEqual(warnings.count("warning:"), 2)
+            self.assertRegex(warnings, "experiment wide .*544 rows")
+            self.assertRegex(warnings, "experiment wider .*576 rows")
+            self.assertIn("replace-experiment", warnings)
+            self.assertNotIn("fits", warnings)
+            self.assertEqual(manifest_without_digests(project), before)
+            code, _, error = run_cli("project", "replace-experiment", project,
+                                     "--experiment", f"wide:{grid}", "--experiment", f"wider:{grid}")
+            self.assertEqual(code, 0, error)
+            self.assertEqual(run_cli("project", "refresh", project, "--input", "routes")[2], "")
+
     def test_a_routes_refresh_rechecks_the_merged_scenario(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = make_project(Path(temporary), embedded_routes=False)
