@@ -38,6 +38,8 @@ def _csv_text(rows: list[dict[str, object]], fields: list[str]) -> str:
 
 
 def render_csv(report: dict[str, object]) -> str:
+    if report.get("report_version") == "corridor-lab.batch/v1":
+        raise ValueError("Portfolio batches do not support CSV. Choose Markdown or JSON.")
     if report.get("report_version") == "corridor-lab.analysis/v1":
         return _csv_text(report["rows"], report["columns"])
     if report.get("report_version") == "corridor-lab.scenario-diff/v1":
