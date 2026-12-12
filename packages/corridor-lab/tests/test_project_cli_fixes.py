@@ -39,6 +39,28 @@ def create_project(root: Path, scenario_value: object, *, variants: dict | None 
 DEADLINE_VARIANT = {"fast": {"base": "scenario", "changes": {"transaction": {"deadline_hours": "1"}}}}
 
 
+class ExperimentAuthoringTests(unittest.TestCase):
+    def test_refuse_bad_axes_before_saving_any_part_of_a_batch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = create_project(Path(temporary), scenario(routes=[route()]))
+            path = project / PROJECT_MANIFEST_NAME
+            original = path.read_bytes()
+            valid = "good:sensitivity:parameter=fx_rate;values=1,2"
+            for invalid in (
+                "typo:transaction-sweep:parameter=deadline_hour;values=1,2",
+                "flat:transaction-grid:parameter_a=deadline_hours;values_a=1;parameter_b=deadline_hours;values_b=2",
+                "rate:sensitivity:parameter=deadline_hours;values=1,2",
+                "mixed:stress-grid:parameter_a=fx_rate;values_a=1;parameter_b=fx_rate;values_b=2",
+            ):
+                with self.subTest(experiment=invalid):
+                    code, _, error = run_cli("project", "add-experiment", project,
+                                             "--experiment", valid, "--experiment", invalid)
+                    self.assertEqual(code, 2)
+                    self.assertIn(invalid.split(":")[0], error)
+                    self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(run_cli("project", "add-experiment", project, "--experiment", valid)[0], 0)
+
+
 class InvalidProjectScenarioTests(unittest.TestCase):
     def test_variant_commands_exit_2_with_the_validator_message(self):
         incomplete = scenario(routes=[route()])
