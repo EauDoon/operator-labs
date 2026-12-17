@@ -244,11 +244,12 @@ class CorridorGuiController:
         routes_inputs: bool = True,
         uses_selection: bool = False,
         uses_project: bool = True,
+        uses_variant_base: bool = False,
         extra_inputs: tuple[Path, ...] = (),
     ) -> ActionResult:
         self.last_report = report
         # Save Project As can move the session to another project while keeping this report open.
-        self.last_report_scenario_source = self.scenario_source
+        self.last_report_scenario_source = self._variant_base_source() if uses_variant_base else self.scenario_source
         from_project = uses_project and self.project_path is not None
         self.last_report_project_source = (self.project_source or "") if from_project else ""
         self.last_report_project_inputs = copy.deepcopy(self.project_inputs) if from_project else None
@@ -651,6 +652,12 @@ class CorridorGuiController:
     def saved_experiment_names(self) -> tuple[str, ...]:
         return tuple(experiment.name for experiment in self.experiments)
 
+    def _variant_base_source(self) -> str:
+        """Name the same input selected by _variant_base_raw, independent of the active variant."""
+        if self.project_base_raw is not None and self.scenario_file is not None:
+            return str(self.scenario_file)
+        return self.scenario_source
+
     def _variant_base_raw(self) -> dict:
         """Variants always derive from the project's declared base scenario.
 
@@ -701,7 +708,7 @@ class CorridorGuiController:
         self._install_scenario(
             candidate,
             raw,
-            f"Variant {name} applied to {self.scenario_source}",
+            f"Variant {name} applied to {self._variant_base_source()}",
             unsaved=True,
             draft_text=json.dumps(raw, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         )
@@ -720,6 +727,7 @@ class CorridorGuiController:
             return self._success(
                 variant_diff_report(self.derived_variants, name, self._variant_base_raw(), self.scenario.scenario_id if self.scenario else "fictional-scenario"),
                 routes_inputs=False,
+                uses_variant_base=True,
             )
         except (InputError, ValueError, DecimalException) as exc:
             return self._failure(exc)
@@ -741,6 +749,7 @@ class CorridorGuiController:
                     only=None if names is None else names,
                 ),
                 routes_inputs=False,
+                uses_variant_base=True,
             )
         except (InputError, ValueError, DecimalException) as exc:
             return self._failure(exc)
@@ -800,7 +809,9 @@ class CorridorGuiController:
             for name in sorted(self.derived_variants):
                 scenarios.append(parse_scenario(materialize_variant(self.derived_variants, name, self._variant_base_raw())))
                 labels.append(name)
-            return self._success(robustness_review(scenarios, labels, constraints), routes_inputs=False)
+            return self._success(
+                robustness_review(scenarios, labels, constraints), routes_inputs=False, uses_variant_base=True,
+            )
         except (InputError, OSError, ValueError, DecimalException) as exc:
             return self._failure(exc)
 

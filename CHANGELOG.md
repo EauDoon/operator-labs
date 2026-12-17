@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Corridor Lab now labels applied project variants and exported evidence with the scenario used for the calculation. Switching or reapplying variants no longer adds earlier selections to the source label.
+
 - Corridor Lab now uses the saved scenario as the base for variants immediately after **Save Project As**. Unsaved transaction edits stay in the editor and no longer change the result of a variant before reopening.
 
 - Desktop portfolio evidence now cites the scanned scenarios without attributing them to an unrelated open project. Resuming project work still exports its manifest and inputs.

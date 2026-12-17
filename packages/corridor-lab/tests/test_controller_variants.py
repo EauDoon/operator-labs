@@ -78,6 +78,33 @@ class ControllerVariantTests(unittest.TestCase):
             self.assertIsNone(controller.last_report)
             self.assertIsNone(controller.compare().error)
 
+    def test_evidence_follows_the_declared_variant_base_instead_of_click_history(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = make_variant_project(root / "project")
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(manifest).error)
+            base = str(manifest.parent / "inputs" / "scenario.json")
+            amount = {"transaction": {"send_amount": "115.00"}}
+            self.assertIsNone(controller.add_variant("wide", amount).error)
+            for name in ("tight", "wide", "wide"):
+                self.assertIsNone(controller.apply_variant(name).error)
+            self.assertEqual(controller.transaction_fields()["deadline_hours"], "3")
+            active = f"Variant wide applied to {base}"
+            self.assertEqual(controller.scenario_source, active)
+
+            for label, action, expected in (
+                ("current", controller.evaluate, active),
+                ("diff", lambda: controller.show_variant_diff("tight"), base),
+                ("compare", controller.compare_variants, base),
+                ("robustness", lambda: controller.robustness_over_variants("probability_by_deadline_at_least=0.8"), base),
+                ("again", controller.evaluate, active),
+            ):
+                self.assertIsNone(action().error)
+                output = root / f"{label}.json"
+                self.assertIsNone(controller.export_evidence(output).error)
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["inputs"]["scenario"], expected)
+
     def test_variant_diff_and_comparison_match_the_cli(self):
         with tempfile.TemporaryDirectory() as temporary, redirect_stdout(StringIO()):
             project_root = Path(temporary) / "project"
