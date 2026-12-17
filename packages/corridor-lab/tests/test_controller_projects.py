@@ -310,6 +310,28 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertEqual(controller.project_id, "copy")
             self.assertEqual(controller.scenario_file, destination / "inputs" / "scenario.json")
 
+    def test_first_save_uses_the_copied_scenario_as_the_variant_base(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "scenario.json"
+            source.write_text(json.dumps(scenario(routes=[route("one")])), encoding="utf-8")
+            target = root / "copy"
+            target.mkdir()
+            live = CorridorGuiController()
+            self.assertIsNone(live.load_scenario_file(source).error)
+            self.assertIsNone(live.apply_transaction_edits("158.00").error)
+            self.assertIsNone(live.add_variant("tight", {"transaction": {"deadline_hours": "1"}}).error)
+            self.assertIsNone(live.save_project(target, "copy").error)
+            self.assertEqual(live.transaction_fields()["send_amount"], "158.00")
+            self.assertTrue(live.has_unsaved_changes())
+
+            reopened = CorridorGuiController()
+            self.assertIsNone(reopened.open_project(target).error)
+            for controller in (live, reopened):
+                self.assertIsNone(controller.apply_variant("tight").error)
+                self.assertEqual(controller.transaction_fields()["send_amount"], "100.00")
+                self.assertEqual(controller.transaction_fields()["deadline_hours"], "1")
+
     def test_staged_experiments_persist_through_save_project(self):
         with tempfile.TemporaryDirectory() as temporary, __import__("contextlib").redirect_stdout(__import__("io").StringIO()):
             source_root = Path(temporary) / "source"

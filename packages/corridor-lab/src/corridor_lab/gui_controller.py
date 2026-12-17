@@ -42,6 +42,7 @@ from .projects import (
     load_project,
     project_input_records,
     project_scenario_state,
+    scenario_with_project_routes,
     validate_experiment,
 )
 from .report import render_report
@@ -584,6 +585,11 @@ class CorridorGuiController:
             if not target.is_dir():
                 raise InputError(f"choose an existing project directory before saving: {target}")
             require_identifier(project_id, "project_id")
+            # Project variants start from the saved inputs, even on the first
+            # save of a standalone file with unsaved changes in the editor.
+            base, _ = scenario_with_project_routes(self.scenario_file, self.routes_path)
+            base = _normalize_raw(base)
+            parse_scenario(copy.deepcopy(base))
             manifest = create_project(
                 target, project_id=project_id, description=description, scenario=self.scenario_file,
                 routes=self.routes_path, baseline=self.baseline_file,
@@ -604,6 +610,7 @@ class CorridorGuiController:
             self.project_source = str(target / "corridor-lab.project.json")
             self.project_path = target
             self.project_id = manifest.project_id
+            self.project_base_raw = base
             self.project_inputs = project_input_records(manifest)
             self._remember_saved_settings()
             return ActionResult({}, None)
