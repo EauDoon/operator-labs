@@ -42,6 +42,11 @@ either structurally or as JSON:
   the active scenario only after strict validation succeeds, and **Save
   Scenario As...** is the only way it writes a scenario file.
 
+The app asks before discarding an edited JSON draft when you close the
+editor, quit the app or load the template. Choose **No** to keep editing.
+A failed save keeps the draft open. Saving a valid draft leaves the active
+scenario unchanged.
+
 ## 2. Compare Routes
 
 **Compare Selected Routes** and **Pareto Frontier** use the selected route
@@ -56,6 +61,13 @@ opt-in paths. Reports from a batch cannot be written inside the scanned
 directory, keeping scanned inputs and result evidence apart.
 
 ## 3. Investigate
+
+**Save Current Settings...** starts with the current controls for the latest
+supported analysis, or Transaction Sweep if there is none. Check the values,
+give the experiment a name and save it. Switching analysis types in the
+dialog keeps each set of edits separate. Use **Save Project As...** to
+persist the staged experiments. If you change scenarios or projects while
+the dialog is open, reopen it to capture the new inputs.
 
 This tab groups the assumption analyses on the declared data:
 

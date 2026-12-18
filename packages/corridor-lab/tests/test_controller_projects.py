@@ -36,6 +36,61 @@ def make_project(root: Path, *, with_routes: bool = True, with_baseline: bool = 
 
 
 class ControllerProjectTests(unittest.TestCase):
+    def test_copy_refuses_changed_inputs_and_can_retry_without_losing_edits(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "example.json"
+            source.write_text(json.dumps(scenario(routes=[route()])), encoding="utf-8")
+            folder = root / "selected"
+            folder.mkdir()
+            one = folder / "one.json"
+            one.write_text(json.dumps(route("original")), encoding="utf-8")
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.load_scenario_file(source).error)
+            self.assertIsNone(controller.load_routes_path(folder).error)
+            self.assertIsNone(controller.apply_transaction_edits("1100.00").error)
+            report = controller.compare().report
+            draft = controller.scenario_draft_text
+            target = root / "copy"
+            target.mkdir()
+            for path, changed in ((source, scenario(routes=[route("another")])), (one, route("revised"))):
+                original = path.read_bytes()
+                path.write_text(json.dumps(changed), encoding="utf-8")
+                self.assertIn("changed on disk", controller.save_project(target, "copy").error)
+                self.assertEqual(list(target.iterdir()), [])
+                self.assertEqual(controller.scenario_draft_text, draft)
+                self.assertIs(controller.last_report, report)
+                self.assertEqual(controller.scenario_file, source)
+                path.write_bytes(original)
+            self.assertIsNone(controller.save_project(target, "copy").error)
+            self.assertTrue(controller.has_unsaved_changes())
+            self.assertEqual(controller.transaction_fields()["send_amount"], "1100.00")
+
+    def test_copy_checks_saved_routes_against_selection_not_applied_variant(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.json"
+            source.write_text(json.dumps(scenario(routes=[])), encoding="utf-8")
+            selection = root / "one.json"
+            selection.write_text(json.dumps(route("original")), encoding="utf-8")
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.load_scenario_file(source).error)
+            self.assertIsNone(controller.load_routes_path(selection).error)
+            project = root / "project"
+            project.mkdir()
+            self.assertIsNone(controller.save_project(project, "project").error)
+            self.assertIsNone(controller.open_project(project).error)
+            self.assertIsNone(controller.add_variant("lower", {"routes": {"original": {"fixed_fee_send": "1"}}}).error)
+            self.assertIsNone(controller.apply_variant("lower").error)
+            copy = root / "copy"
+            copy.mkdir()
+            self.assertIsNone(controller.save_project(copy, "copy").error)
+            controller.routes_path.write_text(json.dumps(route("new")), encoding="utf-8")
+            third = root / "third"
+            third.mkdir()
+            self.assertIn("routes changed on disk", controller.save_project(third, "third").error)
+            self.assertEqual(list(third.iterdir()), [])
+
     def test_route_budget_uses_the_current_scenario_before_staging(self):
         controller = CorridorGuiController()
         raw = scenario(routes=[route("first"), route("second")])
@@ -569,6 +624,48 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertEqual(app._editor_contents(), first)
             app._load_demo()
             self.assertEqual(app._editor_contents(), controller.fictional_template_text())
+
+    def test_cancel_keeps_draft_on_template_replacement_and_window_close(self):
+        app = self._app_with_editor()
+        app._open_editor()
+        editor, window = app.editor_text, app.editor_window
+        editor.get.return_value = "unfinished draft"
+        app.messagebox.askyesno.return_value = False
+        app._load_editor_template()
+        self.assertEqual(app._editor_contents(), "unfinished draft")
+        app._close_editor()
+        self.assertIs(app.editor_text, editor)
+        window.destroy.assert_not_called()
+        app._close_app()
+        app.root.destroy.assert_not_called()
+        app.messagebox.askyesno.return_value = True
+        app._close_editor()
+        window.destroy.assert_called_once()
+        app._close_app()
+        app.root.destroy.assert_called_once()
+
+    def test_editor_close_tracks_only_a_successfully_saved_draft(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = self._app_with_editor()
+            app._open_editor()
+            window = app.editor_window
+            app.messagebox.askyesno.return_value = False
+            app.editor_text.get.return_value = "unfinished draft"
+            target = Path(temporary) / "draft.json"
+            app.filedialog.asksaveasfilename.return_value = str(target)
+            app._save_editor_scenario()
+            self.assertFalse(target.exists())
+            app._close_editor()
+            window.destroy.assert_not_called()
+            app.messagebox.askyesno.reset_mock()
+            draft = app.controller.fictional_template_text() + "\n"
+            app.editor_text.get.return_value = draft
+            app._save_editor_scenario()
+            self.assertEqual(target.read_text(encoding="utf-8"), draft)
+            self.assertIsNone(app.controller.scenario)
+            app._close_editor()
+            window.destroy.assert_called_once()
+            app.messagebox.askyesno.assert_not_called()
 
     def test_open_editor_follows_applied_transaction_and_variant_only_on_success(self):
         with tempfile.TemporaryDirectory() as temporary:

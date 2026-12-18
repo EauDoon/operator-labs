@@ -150,6 +150,50 @@ class SavedRoutesCliTests(unittest.TestCase):
 
 
 class SavedRoutesControllerTests(unittest.TestCase):
+    def test_first_save_activates_saved_routes_for_experiments_without_reopening(self):
+        for selection, count in ((EXAMPLE / "routes", 4), (EXAMPLE / "routes" / "linked-instant.json", 1)):
+            with self.subTest(selection=selection), tempfile.TemporaryDirectory() as temporary:
+                target = Path(temporary) / "new"
+                target.mkdir()
+                controller = CorridorGuiController()
+                self.assertIsNone(controller.load_scenario_file(EXAMPLE / "scenario.json").error)
+                self.assertIsNone(controller.load_routes_path(selection).error)
+                self.assertIsNone(controller.add_saved_experiment("dl", "deadline-target", {"probability": "0.9"}).error)
+                previous = controller.compare().report
+                self.assertIsNone(controller.save_project(target, "fictional-saved").error)
+                self.assertIs(controller.last_report, previous)
+                report = controller.run_saved_experiment("dl")
+                self.assertIsNone(report.error)
+                self.assertEqual(len(controller.scenario.routes), count)
+                code, text, error = run_cli("project", "run", target, "--format", "json")
+                self.assertEqual(code, 0, error)
+                self.assertEqual(report.report, json.loads(text)["items"][0]["report"])
+                self.assertIsNone(controller.add_variant("cheap", {"routes": {"fictional-linked-instant": {"fixed_fee_send": "1"}}}).error)
+                self.assertIsNone(controller.apply_variant("cheap").error)
+                row = next(r for r in controller.compare().report["routes"] if r["route_id"] == "fictional-linked-instant")
+                self.assertEqual(row["declared_inputs"]["route"]["fixed_fee_send"], "1")
+
+    def test_first_save_preserves_edits_and_only_activates_routes_on_success(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "new"
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.load_scenario_file(EXAMPLE / "scenario.json").error)
+            self.assertIsNone(controller.load_routes_path(EXAMPLE / "routes").error)
+            self.assertIsNone(controller.apply_transaction_edits("1100.00").error)
+            draft = controller.scenario_draft_text
+            original = controller.scenario
+            self.assertIsNotNone(controller.save_project(target, "fictional-saved").error)
+            self.assertIs(controller.scenario, original)
+            self.assertFalse(controller.scenario.routes)
+            target.mkdir()
+            self.assertIsNone(controller.save_project(target, "fictional-saved").error)
+            self.assertTrue(controller.has_unsaved_changes())
+            self.assertEqual(controller.scenario_draft_text, draft)
+            self.assertEqual(controller.transaction_fields()["send_amount"], "1100.00")
+            self.assertEqual(len(controller.scenario.routes), 4)
+            self.assertIsNone(controller.evaluate().error)
+            self.assertEqual(controller.scenario_file.read_bytes(), (EXAMPLE / "scenario.json").read_bytes())
+
     def test_open_project_runs_experiments_and_route_variants_on_saved_routes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
