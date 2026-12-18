@@ -28,6 +28,40 @@ def make_variant_project(root: Path) -> Path:
 
 
 class ControllerVariantTests(unittest.TestCase):
+    def test_standalone_variants_use_the_original_inputs_until_replaced(self):
+        controller = CorridorGuiController()
+        self.assertIsNone(controller.load_builtin_demo().error)
+        self.assertIsNone(controller.apply_transaction_edits(deadline_hours="9").error)
+        source = controller.scenario_source
+        original = controller.transaction_fields()
+        self.assertIsNone(controller.add_variant("tight", {"transaction": {"deadline_hours": "2"}}).error)
+        changes = {"transaction": {"send_amount": "1256.00"}}
+        self.assertIsNone(controller.add_variant("large", changes).error)
+        self.assertIsNone(controller.add_variant("both", changes, base="tight").error)
+        before = controller.compare_variants().report
+        self.assertIsNotNone(before)
+        for name, fields in (
+            ("tight", dict(original, deadline_hours="2")),
+            ("large", dict(original, send_amount="1256.00")),
+            ("both", dict(original, send_amount="1256.00", deadline_hours="2")),
+            ("tight", dict(original, deadline_hours="2")),
+        ):
+            self.assertIsNone(controller.apply_variant(name).error)
+            self.assertEqual(controller.transaction_fields(), fields)
+            self.assertEqual(controller.scenario_source, f"Variant {name} applied to {source}")
+            self.assertEqual(controller.compare_variants().report, before)
+            self.assertEqual(controller.last_report_scenario_source, source)
+
+        self.assertIsNotNone(controller.validate_and_use_scenario_text("{").error)
+        self.assertIsNone(controller.apply_variant("large").error)
+        self.assertEqual(controller.transaction_fields()["deadline_hours"], "9")
+        draft = json.loads(controller.scenario_draft_text)
+        draft["transaction"]["deadline_hours"] = "6"
+        self.assertIsNone(controller.validate_and_use_scenario_text(json.dumps(draft)).error)
+        self.assertIsNone(controller.active_variant)
+        self.assertIsNone(controller.apply_variant("large").error)
+        self.assertEqual(controller.transaction_fields()["deadline_hours"], "6")
+
     def test_saved_variant_names_remain_distinct_from_the_declared_base(self):
         with tempfile.TemporaryDirectory() as temporary:
             manifest = make_variant_project(Path(temporary))
