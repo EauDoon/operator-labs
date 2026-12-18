@@ -609,13 +609,16 @@ class CorridorGuiController:
             base, stand_in = scenario_with_project_routes(self.scenario_file, self.routes_path)
             base = _normalize_raw(base)
             parse_scenario(copy.deepcopy(base))
-            # A first save can turn an external selection into the project's
-            # only routes. Validate against the active transaction separately,
-            # keeping unsaved edits and any pending report in place.
+            # A previous project may already have supplied the active routes.
+            # Follow their replacement or removal, preserving variant edits.
             active = None
-            if stand_in and self.scenario_raw is not None and not self.scenario_raw.get("routes"):
+            current_routes = (self.scenario_raw or {}).get("routes")
+            inherited = bool(current_routes) and current_routes == (self.project_base_raw or {}).get("routes")
+            if self.scenario_raw is not None and (
+                (stand_in and not current_routes) or (inherited and (stand_in or not base.get("routes")))
+            ):
                 active = copy.deepcopy(self.scenario_raw)
-                active["routes"] = copy.deepcopy(base["routes"])
+                active["routes"] = copy.deepcopy(base.get("routes", []))
                 scenario = parse_scenario(copy.deepcopy(active))
             manifest = create_project(
                 target, project_id=project_id, description=description, scenario=self.scenario_file,
@@ -636,7 +639,7 @@ class CorridorGuiController:
                 self.scenario_raw = active
                 self.scenario = scenario
                 self.selected_routes = scenario.routes
-                self._routes_stand_in = True
+                self._routes_stand_in = stand_in
             self.baseline_file = target / manifest.baseline.path if manifest.baseline is not None else None
             self.file_variants = {name: target / ref.path for name, ref in manifest.variants.items()}
             self.project_source = str(target / "corridor-lab.project.json")

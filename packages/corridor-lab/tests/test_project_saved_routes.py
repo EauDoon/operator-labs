@@ -173,6 +173,50 @@ class SavedRoutesControllerTests(unittest.TestCase):
                 row = next(r for r in controller.compare().report["routes"] if r["route_id"] == "fictional-linked-instant")
                 self.assertEqual(row["declared_inputs"]["route"]["fixed_fee_send"], "1")
 
+    def test_saved_route_replacement_matches_reopen_and_project_run(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(example_project(root)).error)
+            self.assertEqual(len(controller.scenario.routes), 4)
+            self.assertIsNone(controller.load_routes_path(EXAMPLE / "routes" / "linked-instant.json").error)
+            previous = controller.evaluate().report
+            target = root / "copy"
+            self.assertIsNotNone(controller.save_project(target, "copy").error)
+            self.assertEqual(len(controller.scenario.routes), 4)
+            target.mkdir()
+            self.assertIsNone(controller.save_project(target, "copy").error)
+            self.assertIs(controller.last_report, previous)
+            report = controller.run_saved_experiment("dl").report
+            code, text, error = run_cli("project", "run", target, "--format", "json")
+            self.assertEqual(code, 0, error)
+            self.assertEqual(report, json.loads(text)["items"][0]["report"])
+            reopened = CorridorGuiController()
+            self.assertIsNone(reopened.open_project(target).error)
+            self.assertEqual(controller.evaluate().report, reopened.evaluate().report)
+            self.assertEqual(len(controller.scenario.routes), 1)
+            evidence = root / "evidence.json"
+            self.assertIsNone(controller.export_evidence(evidence).error)
+            self.assertEqual(json.loads(evidence.read_text(encoding="utf-8"))["inputs"]["routes"],
+                             str(controller.routes_path))
+
+    def test_replacing_and_clearing_saved_routes_keeps_transaction_edits(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(example_project(root, routes="file")).error)
+            self.assertIsNone(controller.apply_transaction_edits("1100.00").error)
+            self.assertIsNone(controller.load_routes_path(EXAMPLE / "routes").error)
+            for name, count in (("expanded", 4), ("cleared", 0)):
+                if not count:
+                    controller.clear_route_selection()
+                target = root / name
+                target.mkdir()
+                self.assertIsNone(controller.save_project(target, name).error)
+                self.assertEqual(len(controller.scenario.routes), count)
+                self.assertEqual(controller.transaction_fields()["send_amount"], "1100.00")
+                self.assertTrue(controller.has_unsaved_changes())
+
     def test_first_save_preserves_edits_and_only_activates_routes_on_success(self):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary) / "new"
