@@ -205,6 +205,7 @@ class CorridorGuiController:
         self.derived_variants: dict[str, DerivedVariant] = {}
         self.active_variant: str | None = None
         self.project_base_raw: dict | None = None
+        self._draft_variant_base: tuple[dict, str] | None = None
         # Verified inputs of the open project, recorded in exported evidence.
         self.project_inputs: list[dict[str, object]] | None = None
         self._remember_saved_settings()
@@ -334,6 +335,8 @@ class CorridorGuiController:
             return self._failure(exc)
         self._install_scenario(candidate, value, "Validated in-memory fictional scenario", unsaved=True, draft_text=text)
         self.clear_route_selection()
+        self._draft_variant_base = None
+        self.active_variant = None
         self.routes_source = "Using routes embedded in the validated scenario"
         return ActionResult({}, None)
 
@@ -612,6 +615,7 @@ class CorridorGuiController:
             self.project_path = target
             self.project_id = manifest.project_id
             self.project_base_raw = base
+            self._draft_variant_base = None
             self.project_inputs = project_input_records(manifest)
             self._remember_saved_settings()
             return ActionResult({}, None)
@@ -656,6 +660,8 @@ class CorridorGuiController:
         """Name the same input selected by _variant_base_raw, independent of the active variant."""
         if self.project_base_raw is not None and self.scenario_file is not None:
             return str(self.scenario_file)
+        if self._draft_variant_base is not None:
+            return self._draft_variant_base[1]
         return self.scenario_source
 
     def _variant_base_raw(self) -> dict:
@@ -664,7 +670,11 @@ class CorridorGuiController:
         Applying a variant changes the active scenario but never the base,
         so assumption diffs stay truthful after applications.
         """
-        return self.project_base_raw if self.project_base_raw is not None else self.scenario_raw
+        if self.project_base_raw is not None:
+            return self.project_base_raw
+        if self._draft_variant_base is not None:
+            return self._draft_variant_base[0]
+        return self.scenario_raw
 
     def add_variant(self, name: str, changes: dict[str, object], base: str = "scenario") -> ActionResult:
         """Stage a named derived variant; persisted by the next project save.
@@ -705,6 +715,10 @@ class CorridorGuiController:
         except (InputError, ValueError, DecimalException) as exc:
             return self._failure(exc)
         previous_source = self.scenario_source
+        # A standalone scenario has no project snapshot. Keep its pre-variant
+        # inputs and label together, only after the first application succeeds.
+        if self.project_base_raw is None and self._draft_variant_base is None:
+            self._draft_variant_base = (copy.deepcopy(self.scenario_raw), previous_source)
         self._install_scenario(
             candidate,
             raw,
