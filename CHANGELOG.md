@@ -14,6 +14,14 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Corridor Lab fills Save Current Settings from the visible analysis controls. Switch between analysis types without losing draft values, then name and stage the experiment.
+
+- Corridor Lab warns before copying a scenario or route selection that changed on disk after loading. Restore the original files to retry with your edits intact.
+
+- Corridor Lab asks before discarding unsaved JSON on editor close, application exit or template replacement. A failed save leaves the draft marked as edited.
+
+- Corridor Lab now runs experiments immediately after saving a project whose scenario relies on a separate route file or folder. Previously you had to reopen the project first.
+
 - Switching standalone Corridor Lab variants no longer carries amounts, deadlines or route changes from a previous selection into an unrelated analysis.
 
 - Corridor Lab now labels applied project variants and exported evidence with the scenario used for the calculation. Switching or reapplying variants no longer adds earlier selections to the source label.
