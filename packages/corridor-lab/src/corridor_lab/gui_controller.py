@@ -39,6 +39,8 @@ from .projects import (
     check_experiment_rows,
     create_project,
     execute_experiment,
+    fingerprint_bytes,
+    fingerprint_file,
     load_project,
     project_input_records,
     project_scenario_state,
@@ -173,6 +175,8 @@ class CorridorGuiController:
         self.scenario: Scenario | None = None
         self.scenario_raw: dict | None = None
         self.selected_routes: tuple[Route, ...] = ()
+        self._loaded_routes: tuple[Route, ...] = ()
+        self._scenario_digest: str | None = None
         self._routes_stand_in = False
         self.scenario_source = "No scenario loaded"
         self.routes_source = "Using routes embedded in the scenario"
@@ -301,6 +305,7 @@ class CorridorGuiController:
             self._install_scenario(scenario, raw, "Built-in fictional Amber to Birch demo", unsaved=False, draft_text=self.fictional_template_text())
             self._clear_project()
             self.scenario_file = None
+            self._scenario_digest = None
             self.clear_route_selection()
             self.routes_source = "Using routes embedded in the built-in demo"
             return ActionResult({}, None)
@@ -315,6 +320,7 @@ class CorridorGuiController:
             self._install_scenario(scenario, value, str(Path(path)), unsaved=False, draft_text=raw.decode("utf-8"))
             self._clear_project()
             self.scenario_file = Path(path)
+            self._scenario_digest = fingerprint_bytes(raw)
             self.clear_route_selection()
             return ActionResult({}, None)
         except (InputError, OSError, ValueError, DecimalException) as exc:
@@ -429,6 +435,7 @@ class CorridorGuiController:
             selected = Path(path)
             routes = _read_selected_routes(selected)
             self.selected_routes = routes
+            self._loaded_routes = routes
             self._routes_stand_in = False
             self.routes_source = str(selected)
             self.routes_path = selected
@@ -440,6 +447,7 @@ class CorridorGuiController:
 
     def clear_route_selection(self) -> None:
         self.selected_routes = ()
+        self._loaded_routes = ()
         self._routes_stand_in = False
         self.routes_source = "Using routes embedded in the scenario"
         self.routes_path = None
@@ -551,6 +559,7 @@ class CorridorGuiController:
                 return scenario_result
             if routes_path is not None:
                 self.selected_routes = routes
+                self._loaded_routes = routes
                 self._routes_stand_in = stand_in
                 self.routes_path = routes_path
                 self.routes_source = str(routes_path)
@@ -589,11 +598,25 @@ class CorridorGuiController:
             if not target.is_dir():
                 raise InputError(f"choose an existing project directory before saving: {target}")
             require_identifier(project_id, "project_id")
+            # Copy the reviewed files. Active edits and applied variants can
+            # legitimately differ from those files, so compare to load time.
+            if fingerprint_file(self.scenario_file) != self._scenario_digest:
+                raise InputError("scenario changed on disk since loading; restore the original or reload the scenario before saving")
+            if self.routes_path is not None and _read_selected_routes(self.routes_path) != self._loaded_routes:
+                raise InputError("routes changed on disk since loading; restore the originals or select the routes again before saving")
             # Project variants start from the saved inputs, even on the first
             # save of a standalone file with unsaved changes in the editor.
-            base, _ = scenario_with_project_routes(self.scenario_file, self.routes_path)
+            base, stand_in = scenario_with_project_routes(self.scenario_file, self.routes_path)
             base = _normalize_raw(base)
             parse_scenario(copy.deepcopy(base))
+            # A first save can turn an external selection into the project's
+            # only routes. Validate against the active transaction separately,
+            # keeping unsaved edits and any pending report in place.
+            active = None
+            if stand_in and self.scenario_raw is not None and not self.scenario_raw.get("routes"):
+                active = copy.deepcopy(self.scenario_raw)
+                active["routes"] = copy.deepcopy(base["routes"])
+                scenario = parse_scenario(copy.deepcopy(active))
             manifest = create_project(
                 target, project_id=project_id, description=description, scenario=self.scenario_file,
                 routes=self.routes_path, baseline=self.baseline_file,
@@ -609,6 +632,11 @@ class CorridorGuiController:
             if manifest.routes is not None:
                 self.routes_path = target / manifest.routes.path
                 self.routes_source = str(self.routes_path)
+            if active is not None:
+                self.scenario_raw = active
+                self.scenario = scenario
+                self.selected_routes = scenario.routes
+                self._routes_stand_in = True
             self.baseline_file = target / manifest.baseline.path if manifest.baseline is not None else None
             self.file_variants = {name: target / ref.path for name, ref in manifest.variants.items()}
             self.project_source = str(target / "corridor-lab.project.json")

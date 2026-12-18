@@ -155,6 +155,7 @@ class CorridorLabApp:
         # Windows gui-scripts have no console, so the title shows the version.
         root.title(f"Corridor Lab {__version__}")
         root.minsize(880, 600)
+        root.protocol("WM_DELETE_WINDOW", self._close_app)
         root.bind_all("<Control-e>", self._open_editor_shortcut)
         root.bind_all("<Control-h>", self._explain_report_shortcut)
         self._build()
@@ -458,12 +459,16 @@ class CorridorLabApp:
             self.status_var.set(success_message)
         self.notebook.select(3)
 
+    def _close_app(self) -> None:
+        if self._confirm_input_switch():
+            self.root.destroy()
+
     def _confirm_input_switch(self) -> bool:
         if not self.controller.has_unsaved_changes():
             return self._confirm_editor_replacement()
         return self.messagebox.askyesno(
             "Discard unsaved changes?",
-            "Switching inputs discards unsaved scenario edits, the open JSON draft and changes to experiments and variants. "
+            "Continuing discards unsaved scenario edits, the open JSON draft and changes to experiments and variants. "
             "Saved files stay unchanged. Continue?",
             parent=self.root,
         )
@@ -527,6 +532,8 @@ class CorridorLabApp:
         self.editor_text.focus_set()
 
     def _close_editor(self) -> None:
+        if not self._confirm_editor_replacement():
+            return
         if self.editor_window is not None:
             self.editor_window.destroy()
         self.editor_window = None
@@ -545,8 +552,8 @@ class CorridorLabApp:
         if self.editor_text is None or self._editor_contents() == self._editor_origin:
             return True
         return self.messagebox.askyesno(
-            "Replace the open JSON draft?",
-            "Continuing will replace the text you edited. Cancel to keep the draft or save it first.",
+            "Discard the edited JSON draft?",
+            "Choose No to keep editing or save the draft first.",
             parent=self.root,
         )
 
@@ -559,6 +566,8 @@ class CorridorLabApp:
         self.editor_status_var.set("Editor updated from the current scenario.")
 
     def _load_editor_template(self) -> None:
+        if not self._confirm_editor_replacement():
+            return
         self._replace_editor_contents(self.controller.load_fictional_template())
         self.editor_status_var.set("Fictional template loaded into the draft. It is not active until validated.")
 
@@ -593,11 +602,13 @@ class CorridorLabApp:
         )
         if not path:
             return
-        result = self.controller.save_scenario_text(path, self._editor_contents())
+        draft = self._editor_contents()
+        result = self.controller.save_scenario_text(path, draft)
         if result.error is not None:
             self.editor_status_var.set(f"Validation error: {result.error}")
             self._show_error(result.error)
             return
+        self._editor_origin = draft
         self.editor_status_var.set("Validated fictional draft saved. Active scenario was not changed.")
         self.status_var.set(f"Scenario saved to {path}")
 
@@ -918,7 +929,23 @@ class CorridorLabApp:
         dialog.title("Save experiment configuration")
         dialog.minsize(560, 260)
         dialog.columnconfigure(1, weight=1)
-        analysis_var = self.tk.StringVar(value="transaction-sweep")
+        # Snapshot the visible controls when the dialog opens. A report can
+        # suggest the analysis type, but its inputs may have since been edited.
+        scenario = self.controller.scenario
+        project = self.controller.project_path
+        sweep = (self.transaction_parameter_var.get(), self.transaction_values_var.get())
+        sensitivity = (self.parameter_var.get(), self.values_var.get())
+        settings = {
+            "transaction-sweep": sweep,
+            "sensitivity": sensitivity,
+            "transaction-grid": (*sweep, self.grid_parameter_b_var.get(), self.grid_values_b_var.get()),
+            "stress-grid": (*sensitivity, self.parameter_b_var.get(), self.values_b_var.get()),
+            "deadline-target": (self.deadline_target_var.get(),),
+            "resolution-quantiles": (self.quantiles_var.get(),),
+        }
+        report = self.controller.last_report or {}
+        recent = report.get("analysis") or str(report.get("report_version", "")).removeprefix("corridor-lab.").partition("/")[0]
+        analysis_var = self.tk.StringVar(value=recent if recent in settings else "transaction-sweep")
         name_var = self.tk.StringVar()
         field_a_var = self.tk.StringVar()
         field_b_var = self.tk.StringVar()
@@ -929,8 +956,8 @@ class CorridorLabApp:
             "transaction-sweep": ("Parameter", "Values"),
             "transaction-grid": ("Parameter A", "Values A", "Parameter B", "Values B"),
             "stress-grid": ("Parameter A", "Values A", "Parameter B", "Values B"),
-            "deadline-target": ("Probability", ""),
-            "resolution-quantiles": ("", "Probabilities"),
+            "deadline-target": ("Probability",),
+            "resolution-quantiles": ("Probabilities",),
         }
         row = 0
         name_label = self.ttk.Label(dialog, text="Name")
@@ -962,17 +989,32 @@ class CorridorLabApp:
         entry_d.grid(row=row, column=1, sticky="w", padx=6)
         status_var = self.tk.StringVar(value="Save Current Settings stages the experiment in memory; Save Project writes it.")
 
+        controls = ((label_a, entry_a, field_a_var), (label_b, entry_b, field_b_var),
+                    (label_c, entry_c, field_c_var), (label_d, entry_d, field_d_var))
+        previous = None
+
         def refresh_labels(*_args: object) -> None:
-            layout = labels[analysis_var.get()]
-            label_a.configure(text=layout[0])
-            label_b.configure(text=layout[1] if len(layout) > 1 else "")
-            label_c.configure(text=layout[2] if len(layout) > 2 else "Parameter B")
-            label_d.configure(text=layout[3] if len(layout) > 3 else "Values B")
+            nonlocal previous
+            if previous is not None:
+                settings[previous] = tuple(var.get() for _, _, var in controls[:len(labels[previous])])
+            previous = analysis_var.get()
+            layout = labels[previous]
+            for index, (label, entry, var) in enumerate(controls):
+                enabled = index < len(layout)
+                label.configure(text=layout[index] if enabled else "")
+                entry.configure(state="normal" if enabled else "disabled")
+                var.set(settings[previous][index] if enabled else "")
 
         analysis_box.bind("<<ComboboxSelected>>", refresh_labels)
+        refresh_labels()
         self.ttk.Label(dialog, textvariable=status_var, wraplength=520).grid(row=row, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         def save() -> None:
+            if self.controller.scenario is not scenario or self.controller.project_path != project:
+                message = "Scenario or project changed. Reopen Save Current Settings for the current inputs."
+                status_var.set(message)
+                self._show_error(message)
+                return
             analysis = analysis_var.get()
             fields: dict[str, str] = {}
             if analysis in ("transaction-grid", "stress-grid"):
@@ -981,7 +1023,7 @@ class CorridorLabApp:
             elif analysis == "deadline-target":
                 fields = {"probability": field_a_var.get()}
             elif analysis == "resolution-quantiles":
-                fields = {"probabilities": field_b_var.get()}
+                fields = {"probabilities": field_a_var.get()}
             else:
                 fields = {"parameter": field_a_var.get(), "values": field_b_var.get()}
             result = self.controller.add_saved_experiment(name_var.get(), analysis, fields)
