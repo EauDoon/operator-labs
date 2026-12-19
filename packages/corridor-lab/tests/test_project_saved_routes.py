@@ -200,6 +200,34 @@ class SavedRoutesControllerTests(unittest.TestCase):
             self.assertEqual(json.loads(evidence.read_text(encoding="utf-8"))["inputs"]["routes"],
                              str(controller.routes_path))
 
+    def test_save_refuses_to_orphan_a_variant_before_copying_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / "copy"
+            target.mkdir()
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(example_project(root)).error)
+            changes = {"routes": {"fictional-linked-instant": {"fixed_fee_send": "1"}}}
+            self.assertIsNone(controller.add_variant("cheap", changes).error)
+            self.assertIsNone(controller.load_routes_path(EXAMPLE / "routes" / "correspondent-style.json").error)
+            previous = controller.compare().report
+            error = controller.save_project(target, "copy").error
+            self.assertIn("cheap", error)
+            self.assertIn("fictional-linked-instant", error)
+            self.assertIs(controller.last_report, previous)
+            self.assertTrue(controller.has_unsaved_changes())
+            self.assertEqual(list(target.iterdir()), [])
+
+            controller.clear_route_selection()
+            self.assertIn("cheap", controller.save_project(target, "copy").error)
+            self.assertEqual(list(target.iterdir()), [])
+            self.assertIsNone(controller.load_routes_path(EXAMPLE / "routes" / "linked-instant.json").error)
+            self.assertIsNone(controller.save_project(target, "copy").error)
+            code, text, error = run_cli("project", "compare-variants", target, "--format", "json")
+            self.assertEqual(code, 0, error)
+            self.assertEqual(json.loads(text), json.loads(json.dumps(controller.compare_variants().report)))
+            self.assertEqual({row["variant"] for row in json.loads(text)["rows"]}, {"scenario", "cheap"})
+
     def test_replacing_and_clearing_saved_routes_keeps_transaction_edits(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
