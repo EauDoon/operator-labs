@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Corridor Lab now stops Save Project As if the reviewed baseline or a file variant changed on disk. Restore the input or compare the updated baseline and retry without losing draft edits.
+
 - Corridor Lab keeps the active variant’s fee changes when saving a copy with replacement routes. Evaluations now use the same routes as a reopened copy while retaining transaction edits.
 
 - Corridor Lab checks each variant before saving a project copy. If a replacement route selection would break a variant, the app names it and leaves the destination untouched.
