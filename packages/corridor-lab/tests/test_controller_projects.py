@@ -791,5 +791,48 @@ class ControllerProjectTests(unittest.TestCase):
             self.assertIn("from a file", result.error)
 
 
+    def test_copy_keeps_reviewed_baseline_and_file_variant_until_rechecked(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = make_project(root / "source")
+            baseline = manifest.parent / "inputs" / "baseline.json"
+            other = baseline.with_name("reference.json")
+            original = baseline.read_bytes()
+            other.write_bytes(original)
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            data["variants"] = {"second": dict(data["baseline"], path="inputs/reference.json")}
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(manifest).error)
+            self.assertIsNone(controller.apply_transaction_edits("1100.00").error)
+            report = controller.compare().report
+            target = root / "copy"
+            target.mkdir()
+            replacement = json.dumps(scenario(routes=[route("revised")])).encode("utf-8")
+            for path, label in ((other, "variant second"), (baseline, "baseline")):
+                path.write_bytes(replacement)
+                self.assertIn(f"{label} changed on disk", controller.save_project(target, "copy").error)
+                self.assertEqual(list(target.iterdir()), [])
+                self.assertIs(controller.last_report, report)
+                self.assertEqual(controller.transaction_fields()["send_amount"], "1100.00")
+                path.write_bytes(original)
+            baseline.write_bytes(replacement)
+            self.assertIsNone(controller.diff_against_baseline(baseline).error)
+            self.assertIsNone(controller.save_project(target, "copy").error)
+            reopened = CorridorGuiController()
+            self.assertIsNone(reopened.open_project(target).error)
+            self.assertEqual(reopened.baseline_file.read_bytes(), replacement)
+            self.assertEqual(reopened.file_variants["second"].read_bytes(), original)
+            # A second save checks the copied files, even if the originals change again.
+            baseline.write_bytes(original)
+            another = root / "another"
+            another.mkdir()
+            controller.baseline_file.write_bytes(original)
+            self.assertIn("baseline changed on disk", controller.save_project(another, "another").error)
+            controller.baseline_file.write_bytes(replacement)
+            self.assertIsNone(controller.save_project(another, "another").error)
+            self.assertTrue(controller.has_unsaved_changes())
+
+
 if __name__ == "__main__":
     unittest.main()
