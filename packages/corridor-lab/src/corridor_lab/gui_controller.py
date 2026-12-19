@@ -609,6 +609,12 @@ class CorridorGuiController:
             base, stand_in = scenario_with_project_routes(self.scenario_file, self.routes_path)
             base = _normalize_raw(base)
             parse_scenario(copy.deepcopy(base))
+            # Staged variants may depend on routes omitted from the new copy.
+            for name in sorted(self.derived_variants):
+                try:
+                    parse_scenario(materialize_variant(self.derived_variants, name, base))
+                except (InputError, ValueError, DecimalException) as exc:
+                    raise InputError(f"cannot save variant {name} with the selected inputs: {exc}") from exc
             # A previous project may already have supplied the active routes.
             # Follow their replacement or removal, preserving variant edits.
             active = None
