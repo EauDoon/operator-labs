@@ -48,6 +48,43 @@ class TargetSearchTests(unittest.TestCase):
     def setUp(self):
         self.scenario = parse_scenario(scenario(routes=[route("fictional-route-one"), route("fictional-route-two")]))
 
+    def test_relative_cost_uses_each_route_before_the_sweep(self):
+        a, b = route("alpha"), route("bravo")
+        b["outcomes"][1]["recovery_amount_send"] = "90"
+        sample = parse_scenario(scenario(routes=[a, b]))
+        cap = "expected_sender_cost_at_most=baseline"
+        report = target_search(sample, "send_amount", [Decimal(90), Decimal(110)], [cap])
+        limits = [(row["threshold"], row["satisfied"]) for row in report["rows"] if row["status"] == "evaluated"]
+        self.assertEqual(limits, [("12.1", True), ("4.1", True), ("12.1", False), ("4.1", False)])
+        with self.assertRaises(InputError):
+            parse_constraint(cap)
+        with self.assertRaises(InputError):
+            robustness_review([sample, sample], ["one", "two"], [cap])
+
+    def test_shared_values_require_one_candidate_across_selected_routes(self):
+        a, b, c = route("alpha"), route("bravo"), route("charlie")
+        b["outcomes"][1]["recovery_amount_send"] = "90"
+        c["outcomes"][1]["recovery_amount_send"] = "100"
+        sample = parse_scenario(scenario(routes=[a, b, c]))
+        values = [Decimal(100), Decimal(50), Decimal(90)]
+        cap = ["expected_sender_cost_at_most=13"]
+        both = target_search(sample, "send_amount", values, cap, shared_routes=["bravo", "alpha"])
+        self.assertEqual(both["shared_values"], ["90", "100"])
+        self.assertEqual(both["shared_routes"], ["alpha", "bravo"])
+        self.assertIn("bravo", both["rows"][-3]["status_detail"])
+        all_three = target_search(sample, "send_amount", values, cap, shared_routes=["alpha", "bravo", "charlie"])
+        self.assertEqual(all_three["shared_values"], ["100"])
+        failed = target_search(sample, "send_amount", values, ["expected_sender_cost_at_most=5"],
+                               shared_routes=["alpha", "bravo"])
+        self.assertFalse(failed["shared_gate_passed"])
+        self.assertEqual(failed["shared_values"], [])
+        for selection in ([], ["alpha"], ["bravo", "bravo"], ["alpha", "unknown"]):
+            with self.assertRaises(InputError):
+                target_search(sample, "send_amount", values, cap, shared_routes=selection)
+        with self.assertRaisesRegex(InputError, "row budget"):
+            target_search(sample, "send_amount", [Decimal(n) for n in range(51, 102)], cap * 3,
+                          shared_routes=["alpha", "bravo"])
+
     def test_smallest_tested_feasible_value_matches_hand_derived_bounds(self):
         values = [Decimal("10"), Decimal("50"), Decimal("100")]
         report = target_search(self.scenario, "send_amount", values, ["expected_sender_cost_at_most=10"])
