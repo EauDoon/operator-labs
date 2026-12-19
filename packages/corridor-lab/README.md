@@ -1124,6 +1124,10 @@ If creation fails, Corridor Lab cleans up its temporary staging files and leaves
 
 ## Scenario variants
 
+Run `corridorlab project open DIR` to see each derived variant, its direct base and whether its full chain can run against the current inputs. An unresolved variant appears with its reason. Opening a valid project still succeeds so you can repair cases individually.
+
+If a route was renamed during refresh, update the saved definition with `corridorlab project replace-variant DIR --variant fee --changes "route.NEW_ID.fixed_fee_send=2.00"`. Supply the **complete** replacement set of changes. The command keeps the existing base unless you pass `--base`. It refuses file variants, unknown names, cycles, invalid cases and changes that would break other working cases. It warns if more repairs remain. Run `project compare-variants DIR` again after repair.
+
 In the desktop app, the first successful **Apply Variant** on a standalone scenario or demo keeps the inputs you started with, including earlier transaction edits. Switching variants uses those same inputs. Choose another variant as the base to combine changes deliberately. **Validate and Use** replaces the standalone base with your edited JSON. **Save Project As** switches variants to the saved project inputs.
 
 A saved variant named `scenario` can be selected and compared by name. In a variant’s `base` field, `scenario` always refers to the project’s original input. Comparison and robustness reports label the original separately when a variant shares its label.

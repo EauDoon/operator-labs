@@ -111,6 +111,40 @@ class VariantLibraryTests(unittest.TestCase):
 
 
 class VariantCliTests(unittest.TestCase):
+    def test_reopen_and_repair_a_chain_after_route_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            root = Path(tmp)
+            source = root / "scenario.json"
+            source.write_text(json.dumps(scenario(routes=[route("old")])), encoding="utf-8")
+            self.assertEqual(cli_main(["project", "create", "--directory", tmp, "--project-id", "review",
+                                       "--scenario", str(source), "--variant", f"copy={source}"]), 0)
+
+            def command(action, *args):
+                return cli_main(["project", action, tmp, *args])
+
+            for name, base, edit in (("fast", "scenario", "transaction.deadline_hours=1"),
+                                     ("fee", "fast", "route.old.fixed_fee_send=3"),
+                                     ("peak", "fee", "transaction.volume_per_period=40")):
+                self.assertEqual(command("add-variant", "--variant", name, "--base", base, "--changes", edit), 0)
+            source.write_text(json.dumps(scenario(routes=[route("new")])), encoding="utf-8")
+            self.assertEqual(command("refresh", "--input", "scenario", "--input", "variant:copy"), 0)
+            with redirect_stdout(StringIO()) as shown:
+                self.assertEqual(command("open"), 0)
+            self.assertIn("derived fast (base scenario): ready", shown.getvalue())
+            self.assertIn("derived peak (base fee): unresolved", shown.getvalue())
+            self.assertEqual(shown.getvalue().count("no route old"), 2)
+            manifest = root / PROJECT_MANIFEST_NAME
+            before = manifest.read_bytes()
+            edit = "route.new.fixed_fee_send=3"
+            for name, base in (("copy", "scenario"), ("ghost", "fast"), ("fee", "peak")):
+                self.assertEqual(command("replace-variant", "--variant", name, "--base", base, "--changes", edit), 2)
+                self.assertEqual(manifest.read_bytes(), before)
+            self.assertEqual(command("replace-variant", "--variant", "fee", "--changes", edit), 0)
+            saved = json.loads(manifest.read_bytes())["variants"]
+            self.assertEqual(saved["fee"]["base"], "fast")
+            self.assertEqual(saved["peak"]["base"], "fee")
+            self.assertEqual(command("compare-variants"), 0)
+
     def test_project_runs_require_work_and_deduplicate_experiments(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             root = Path(tmp)

@@ -344,12 +344,15 @@ def build_parser() -> argparse.ArgumentParser:
     replace_experiment = project_commands.add_parser("replace-experiment", help="replace saved experiments by name")
     replace_experiment.add_argument("project")
     replace_experiment.add_argument("--experiment", action="append", required=True)
-    add_variant = project_commands.add_parser("add-variant", help="add a named derived scenario variant (explicit save)")
-    add_variant.add_argument("project")
-    add_variant.add_argument("--variant", required=True, help="variant name")
-    add_variant.add_argument("--base", default="scenario",
-                             help="derive from the project scenario (default) or another saved variant name")
-    add_variant.add_argument("--changes", required=True, help="transaction.FIELD=VALUE;route.ROUTE_ID.FIELD=VALUE;...")
+    for action, help_text in (("add-variant", "save a new derived variant"),
+                              ("replace-variant", "replace the changes of an existing derived variant")):
+        variant_command = project_commands.add_parser(action, help=help_text)
+        variant_command.add_argument("project")
+        variant_command.add_argument("--variant", required=True, help="variant name")
+        variant_command.add_argument("--base", help="scenario or saved variant name (default: keep the existing "
+                                     "base when replacing, scenario when adding)")
+        variant_command.add_argument("--changes", required=True,
+                                     help="transaction.FIELD=VALUE;route.ROUTE_ID.FIELD=VALUE;...")
     show_variant = project_commands.add_parser("show-variant", help="show the assumption diff of a derived variant")
     show_variant.add_argument("project")
     show_variant.add_argument("--variant", required=True)
@@ -662,6 +665,17 @@ def _project_variant_state(loaded) -> tuple[Any, dict[str, Any], bool]:
     return base_raw, derived, saved_routes
 
 
+def _variant_problems(derived, base_raw) -> dict[str, str]:
+    """Check each effective case separately, including changes inherited through a chain."""
+    problems = {}
+    for name in sorted(derived):
+        try:
+            parse_scenario(apply_variant_chain(derived, name, base_raw))
+        except (InputError, ValueError, DecimalException) as exc:
+            problems[name] = _failure_text(exc)
+    return problems
+
+
 def _show_variant_format(explicit: str | None, output: str | None) -> str:
     """An explicit --format wins; otherwise .json means JSON and anything else Markdown.
 
@@ -725,6 +739,13 @@ def _project(args: argparse.Namespace) -> int:
             for problem in loaded.problems:
                 _write_error(problem)
             return 2
+        if loaded.manifest.derived_variants:
+            base_raw, derived, _ = _project_variant_state(loaded)
+            parse_scenario(base_raw)
+            problems = _variant_problems(derived, base_raw)
+            for name in sorted(derived):
+                state = f"unresolved: {problems[name]}" if name in problems else "ready"
+                sys.stdout.write(f"derived {name} (base {derived[name].base}): {state}\n")
         return 0
     if command in ("add-experiment", "replace-experiment"):
         loaded = _load_valid_project(args)
@@ -746,28 +767,37 @@ def _project(args: argparse.Namespace) -> int:
         write_project(loaded.path, replace(loaded.manifest, experiments=experiments), replace=True)
         sys.stdout.write(f"experiments saved: {', '.join(item.name for item in requested)}\n")
         return 0
-    if command == "add-variant":
-        loaded = load_project(_require_cli_text(args.project, "project"))
-        if loaded.problems:
-            for problem in loaded.problems:
-                _write_error(problem)
+    if command in ("add-variant", "replace-variant"):
+        loaded = _load_valid_project(args)
+        if loaded is None:
             return 2
         base_raw, derived, _ = _project_variant_state(loaded)
-        # A variant saved onto a scenario that does not validate could never run.
         parse_scenario(base_raw)
-        # File and derived variants share one name space in the manifest.
-        if args.variant.strip() in loaded.manifest.all_variants:
-            raise InputError(f"add-variant must not replace an existing variant: {args.variant}")
+        name = args.variant.strip()
+        replacing = command == "replace-variant"
+        if replacing and name not in derived:
+            raise InputError(f"no derived variant named {name}")
+        if not replacing and name in loaded.manifest.all_variants:
+            raise InputError(f"add-variant must not replace an existing variant: {name}")
+        base = derived[name].base if replacing else "scenario"
+        if args.base is not None:
+            base = _require_cli_text(args.base, "base").strip()
         transaction, routes = parse_variant_changes_argument(args.changes)
-        variant = parse_derived_variant(args.variant.strip(), {"base": args.base.strip() or "scenario", "changes": {"transaction": transaction, "routes": routes}})
-        derived[args.variant.strip()] = variant
-        validate_variant_graph(derived)
-        # Prove the variant materializes, as the desktop does, before saving:
-        # a variant that cannot apply used to fail compare-variants for the
-        # whole project.
-        parse_scenario(apply_variant_chain(derived, variant.name, base_raw))
-        write_project(loaded.path, _manifest_with_variants(loaded, derived), replace=True)
-        sys.stdout.write(f"variant saved: {args.variant.strip()}\n")
+        variant = parse_derived_variant(name, {"base": base, "changes": {"transaction": transaction, "routes": routes}})
+        updated = {**derived, name: variant}
+        validate_variant_graph(updated)
+        parse_scenario(apply_variant_chain(updated, name, base_raw))
+        if replacing:
+            # Permit one repair at a time, but never break a previously usable case.
+            before = _variant_problems(derived, base_raw)
+            after = _variant_problems(updated, base_raw)
+            for other, problem in after.items():
+                if other not in before:
+                    raise InputError(f"replacement would invalidate variant {other}: {problem}")
+        write_project(loaded.path, _manifest_with_variants(loaded, updated), replace=True)
+        sys.stdout.write(f"variant saved: {name}\n")
+        if replacing and after:
+            sys.stderr.write(f"warning: still unresolved: {', '.join(after)}\n")
         return 0
     if command == "show-variant":
         loaded = _load_valid_project(args)
