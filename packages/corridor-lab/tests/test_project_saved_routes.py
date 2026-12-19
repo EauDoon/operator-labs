@@ -200,6 +200,38 @@ class SavedRoutesControllerTests(unittest.TestCase):
             self.assertEqual(json.loads(evidence.read_text(encoding="utf-8"))["inputs"]["routes"],
                              str(controller.routes_path))
 
+    def test_active_variant_rebinds_to_replacement_routes_before_reopening(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            controller = CorridorGuiController()
+            self.assertIsNone(controller.open_project(example_project(root)).error)
+            changes = {"routes": {"fictional-linked-instant": {"fixed_fee_send": "1"}}}
+            self.assertIsNone(controller.add_variant("cheap", changes).error)
+            self.assertIsNone(controller.apply_variant("cheap").error)
+            self.assertIsNone(controller.apply_transaction_edits("1100.00").error)
+            self.assertIsNone(controller.load_routes_path(EXAMPLE / "routes" / "linked-instant.json").error)
+            target = root / "copy"
+            original = controller.scenario
+            self.assertIsNotNone(controller.save_project(target, "copy").error)
+            self.assertIs(controller.scenario, original)
+            target.mkdir()
+            self.assertIsNone(controller.save_project(target, "copy").error)
+            self.assertEqual(len(controller.scenario.routes), 1)
+            self.assertEqual(controller.transaction_fields()["send_amount"], "1100.00")
+            self.assertTrue(controller.has_unsaved_changes())
+            reopened = CorridorGuiController()
+            self.assertIsNone(reopened.open_project(target).error)
+            self.assertIsNone(reopened.apply_variant("cheap").error)
+            self.assertIsNone(reopened.apply_transaction_edits("1100.00").error)
+            self.assertEqual(controller.evaluate().report, reopened.evaluate().report)
+            self.assertEqual(controller.compare().report, reopened.compare().report)
+            row, = controller.compare().report["routes"]
+            self.assertEqual(row["declared_inputs"]["route"]["fixed_fee_send"], "1")
+            again = root / "again"
+            again.mkdir()
+            self.assertIsNone(controller.save_project(again, "again").error)
+            self.assertEqual(controller.compare().report, reopened.compare().report)
+
     def test_save_refuses_to_orphan_a_variant_before_copying_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
