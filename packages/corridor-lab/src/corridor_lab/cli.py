@@ -36,6 +36,7 @@ from .route_risk import QUANTILES, TAILS, VIEWS, risk_report
 from .comparison import compare_routes, evaluate_scenario, pareto_frontier
 from .model import evaluate_route
 from .projects import (
+    MAX_EXPERIMENTS,
     ProjectManifest,
     ROW_LIMITED_ANALYSES,
     check_experiment_rows,
@@ -57,7 +58,9 @@ from .sensitivity import run_sensitivity
 from .stress import run_stress_grid
 from .targeting import MAX_SCENARIOS, robustness_review, target_search
 from .variants import (
+    SCENARIO_BASE,
     apply_variant_chain,
+    base_case_label,
     parse_derived_variant,
     parse_variant_changes_argument,
     validate_variant_graph,
@@ -367,9 +370,12 @@ def build_parser() -> argparse.ArgumentParser:
     compare_variants.add_argument("--format", choices=("json", "csv", "markdown"), default=None)
     compare_variants.add_argument("--output", help="write the comparison to this UTF-8 path outside the project")
     compare_variants.add_argument("--evidence", help=PROJECT_EVIDENCE_HELP)
-    run_variants = project_commands.add_parser("run-variants", help="run one saved experiment across named variants")
+    run_variants = project_commands.add_parser("run-variants", help="run saved experiments across named variants")
     run_variants.add_argument("project")
-    run_variants.add_argument("--experiment", required=True)
+    run_variants.add_argument("--experiment", action="append", required=True,
+                              help="repeat to run distinct names in saved experiment order")
+    run_variants.add_argument("--include-base", action="store_true",
+                              help="run the original project scenario first as a control")
     run_variants.add_argument("--variant", action="append", help="run each selected derived variant once, in first selection order")
     run_variants.add_argument("--format", choices=("json", "markdown"), default=None)
     run_variants.add_argument("--output", help="write the combined report to this UTF-8 path outside the project")
@@ -552,31 +558,53 @@ def _project_compare_variants(args: argparse.Namespace) -> int:
     return 0
 
 
+def _selected_experiments(manifest: ProjectManifest, names: list[str] | None):
+    chosen = set(names) if names else {item.name for item in manifest.experiments}
+    if not chosen:
+        raise InputError("no saved experiments to run, use project add-experiment first")
+    selected = [experiment for experiment in manifest.experiments if experiment.name in chosen]
+    if len(selected) != len(chosen):
+        missing = sorted(chosen - {experiment.name for experiment in selected})
+        raise InputError(f"no saved experiment named {', '.join(missing)}")
+    return selected
+
+
 def _project_run_variants(args: argparse.Namespace) -> int:
     loaded = _load_valid_project(args)
     if loaded is None:
         return 2
     destinations = _protect_project_destinations(args, loaded)
     base_raw, derived, saved_routes = _project_variant_state(loaded)
-    # Validate the project scenario through the full validator before deriving variants.
-    parse_scenario(base_raw)
-    experiment = next((item for item in loaded.manifest.experiments if item.name == args.experiment), None)
-    if experiment is None:
-        raise InputError(f"no saved experiment named {args.experiment}")
+    base_scenario = parse_scenario(base_raw)
+    selected = _selected_experiments(loaded.manifest, args.experiment)
     chosen = _project_variant_arguments(args, derived)
     if not chosen:
         raise InputError("no derived variants to run, use project add-variant first")
+    # Keep the same aggregate bound as a run of all saved experiments.
+    cases: list[str | None] = [None, *chosen] if args.include_base else list(chosen)
+    count = len(cases) * len(selected)
+    if count > MAX_EXPERIMENTS:
+        raise InputError(f"{count} experiment results exceed the limit of {MAX_EXPERIMENTS}. "
+                         "Select fewer variants or experiments.")
     items: list[dict[str, object]] = []
-    for index, name in enumerate(chosen, start=1):
+    for name in cases:
+        label = base_case_label(SCENARIO_BASE, chosen) if name is None else name
         try:
-            variant_scenario = parse_scenario(apply_variant_chain(derived, name, base_raw))
-            report = execute_experiment(experiment, variant_scenario)
-            status = "pass"
+            scenario = base_scenario if name is None else parse_scenario(apply_variant_chain(derived, name, base_raw))
         except (InputError, OSError, ValueError, DecimalException) as exc:
-            report = {"status": "unresolved", "error": _failure_text(exc)}
-            status = "unresolved"
-        items.append({"id": f"variant-{index:04d}", "variant": name, "experiment": experiment.name,
-                      "status": status, "report": report})
+            scenario = None
+            problem = _failure_text(exc)
+        for experiment in selected:
+            try:
+                if scenario is None:
+                    raise InputError(problem)
+                report = execute_experiment(experiment, scenario)
+                status = "pass"
+            except (InputError, OSError, ValueError, DecimalException) as exc:
+                report = {"status": "unresolved", "error": _failure_text(exc)}
+                status = "unresolved"
+            items.append({"id": f"variant-{len(items) + 1:04d}", "variant": label, "experiment": experiment.name,
+                          "status": status, "report": report})
     combined = {"report_version": "corridor-lab.project-run/v1", "project_id": loaded.manifest.project_id,
                 "fictional": True,
                 "status": "unresolved" if any(item["status"] == "unresolved" for item in items) else "pass",
@@ -594,13 +622,7 @@ def _project_run(args: argparse.Namespace) -> int:
     destinations = _protect_project_destinations(args, loaded)
     raw, saved_routes = project_scenario_state(loaded)
     scenario = parse_scenario(raw)
-    chosen = set(args.experiment) if args.experiment else {item.name for item in loaded.manifest.experiments}
-    if not chosen:
-        raise InputError("no saved experiments to run, use project add-experiment first")
-    selected = [experiment for experiment in loaded.manifest.experiments if experiment.name in chosen]
-    if len(selected) != len(chosen):
-        missing = sorted(chosen - {experiment.name for experiment in selected})
-        raise InputError(f"no saved experiment named {', '.join(missing)}")
+    selected = _selected_experiments(loaded.manifest, args.experiment)
     items: list[dict[str, object]] = []
     for index, experiment in enumerate(selected, start=1):
         try:
