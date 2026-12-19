@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Corridor Lab checks each variant before saving a project copy. If a replacement route selection would break a variant, the app names it and leaves the destination untouched.
+
 - Corridor Lab uses the replacement routes immediately after saving a project copy when the scenario has no routes of its own. Clearing that selection no longer carries old routes into the copy.
 
 - Corridor Lab fills Save Current Settings from the visible analysis controls. Switch between analysis types without losing draft values, then name and stage the experiment.
