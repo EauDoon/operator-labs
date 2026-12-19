@@ -610,9 +610,13 @@ class CorridorGuiController:
             base = _normalize_raw(base)
             parse_scenario(copy.deepcopy(base))
             # Staged variants may depend on routes omitted from the new copy.
+            active_base = base
             for name in sorted(self.derived_variants):
                 try:
-                    parse_scenario(materialize_variant(self.derived_variants, name, base))
+                    variant = materialize_variant(self.derived_variants, name, base)
+                    parse_scenario(variant)
+                    if stand_in and name == self.active_variant:
+                        active_base = variant
                 except (InputError, ValueError, DecimalException) as exc:
                     raise InputError(f"cannot save variant {name} with the selected inputs: {exc}") from exc
             # A previous project may already have supplied the active routes.
@@ -621,10 +625,11 @@ class CorridorGuiController:
             current_routes = (self.scenario_raw or {}).get("routes")
             inherited = bool(current_routes) and current_routes == (self.project_base_raw or {}).get("routes")
             if self.scenario_raw is not None and (
-                (stand_in and not current_routes) or (inherited and (stand_in or not base.get("routes")))
+                (stand_in and (self.active_variant is not None or not current_routes))
+                or (inherited and (stand_in or not base.get("routes")))
             ):
                 active = copy.deepcopy(self.scenario_raw)
-                active["routes"] = copy.deepcopy(base.get("routes", []))
+                active["routes"] = copy.deepcopy(active_base.get("routes", []))
                 scenario = parse_scenario(copy.deepcopy(active))
             manifest = create_project(
                 target, project_id=project_id, description=description, scenario=self.scenario_file,
