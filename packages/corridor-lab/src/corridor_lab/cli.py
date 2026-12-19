@@ -269,8 +269,11 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--parameter", required=True, choices=TRANSACTION_PARAMETERS)
     target.add_argument("--values", required=True, help=VALUES_HELP)
     target.add_argument("--constraint", action="append", required=True,
-                        help="NAME=THRESHOLD from expected_sender_cost_at_most, expected_recipient_amount_at_least, "
+                        help="use a number or baseline for THRESHOLD in NAME=THRESHOLD. "
+                             "Names include expected_sender_cost_at_most, expected_recipient_amount_at_least, "
                              "probability_by_deadline_at_least, tail_completion_time_hours_at_most")
+    target.add_argument("--shared-route", action="append", metavar="ROUTE_ID",
+                        help="repeat for two or more routes that must accept the same tested value")
     _add_output_options(target)
     robustness = commands.add_parser("robustness-review", help="review constraint satisfaction across declared scenarios")
     robustness.add_argument("scenario", nargs="+", help="one or more fictional scenario JSON files")
@@ -986,7 +989,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "break-even-check":
             report = break_even_check(scenario)
         elif args.command == "target-search":
-            report = target_search(scenario, args.parameter, _parse_values(args.values), list(args.constraint))
+            report = target_search(scenario, args.parameter, _parse_values(args.values), list(args.constraint),
+                                   shared_routes=args.shared_route)
         elif args.command == "diff":
             report = diff_scenarios(load_scenario(_require_cli_text(args.baseline, "--baseline")), scenario)
         elif args.command == "evaluate":
@@ -1022,7 +1026,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise InputError(f"unsupported command: {args.command}")
         _emit(render_report(report, output_format), args.output)
         _write_evidence(args, report)
-        return 0
+        return int(report.get("shared_gate_passed") is False)
     except (InputError, OSError, ValueError, DecimalException) as exc:
         _write_error(_failure_text(exc))
         return 2
