@@ -36,11 +36,13 @@ from .model import evaluate_route
 from .projects import (
     MAX_VARIANTS,
     Experiment,
+    ProjectManifest,
     check_experiment_rows,
     create_project,
     execute_experiment,
     fingerprint_bytes,
     fingerprint_file,
+    fingerprint_tree,
     load_project,
     project_input_records,
     project_scenario_state,
@@ -201,6 +203,8 @@ class CorridorGuiController:
     def _clear_project(self) -> None:
         """Detach the previous project's inputs and staged settings."""
         self.baseline_file: Path | None = None
+        self._baseline_digest: str | None = None
+        self._variant_digests: dict[str, str] = {}
         self.project_source: str | None = None
         self.project_path: Path | None = None
         self.project_id: str | None = None
@@ -213,6 +217,11 @@ class CorridorGuiController:
         # Verified inputs of the open project, recorded in exported evidence.
         self.project_inputs: list[dict[str, object]] | None = None
         self._remember_saved_settings()
+
+    def _remember_project_inputs(self, manifest: ProjectManifest) -> None:
+        self.project_inputs = project_input_records(manifest)
+        self._baseline_digest = manifest.baseline.sha256 if manifest.baseline else None
+        self._variant_digests = {name: ref.sha256 for name, ref in manifest.variants.items()}
 
     def _remember_saved_settings(self) -> None:
         self._saved_experiments = self.experiments
@@ -526,8 +535,9 @@ class CorridorGuiController:
                 raise InputError("select a baseline scenario file before diffing")
             baseline_raw = read_bounded_bytes(path)
             baseline = parse_scenario(parse_json_bytes(baseline_raw))
-            self.baseline_file = path
             result = self._success(diff_scenarios(baseline, scenario), routes_inputs=False, extra_inputs=(path,))
+            self.baseline_file = path
+            self._baseline_digest = fingerprint_bytes(baseline_raw)
             self.last_report_baseline = str(path)
             return result
         except (InputError, OSError, ValueError, DecimalException) as exc:
@@ -575,7 +585,7 @@ class CorridorGuiController:
             self.project_source = str(loaded.path)
             self.project_path = loaded.path.parent
             self.project_id = loaded.manifest.project_id
-            self.project_inputs = project_input_records(loaded.manifest)
+            self._remember_project_inputs(loaded.manifest)
             self._remember_saved_settings()
             return ActionResult(
                 {
@@ -604,6 +614,15 @@ class CorridorGuiController:
                 raise InputError("scenario changed on disk since loading; restore the original or reload the scenario before saving")
             if self.routes_path is not None and _read_selected_routes(self.routes_path) != self._loaded_routes:
                 raise InputError("routes changed on disk since loading; restore the originals or select the routes again before saving")
+            if self.baseline_file is not None and self._baseline_digest is not None:
+                baseline = self.baseline_file
+                digest = fingerprint_tree(baseline) if baseline.is_dir() else fingerprint_file(baseline)
+                if digest != self._baseline_digest:
+                    raise InputError("baseline changed on disk since loading. Restore it or compare the new baseline before saving")
+            for name, path in self.file_variants.items():
+                digest = fingerprint_tree(path) if path.is_dir() else fingerprint_file(path)
+                if digest != self._variant_digests.get(name):
+                    raise InputError(f"variant {name} changed on disk since loading. Restore it or refresh and reopen the project before saving")
             # Project variants start from the saved inputs, even on the first
             # save of a standalone file with unsaved changes in the editor.
             base, stand_in = scenario_with_project_routes(self.scenario_file, self.routes_path)
@@ -658,7 +677,7 @@ class CorridorGuiController:
             self.project_id = manifest.project_id
             self.project_base_raw = base
             self._draft_variant_base = None
-            self.project_inputs = project_input_records(manifest)
+            self._remember_project_inputs(manifest)
             self._remember_saved_settings()
             return ActionResult({}, None)
         except (InputError, OSError, ValueError, DecimalException) as exc:
