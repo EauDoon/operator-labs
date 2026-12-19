@@ -20,6 +20,7 @@ from .canonical import (
     require_decimal,
 )
 from .comparison import evaluate_route
+from .route import Route
 from .scenario import Scenario, _parse_transaction
 
 CONSTRAINTS: dict[str, dict[str, str]] = {
@@ -33,7 +34,8 @@ MAX_SCENARIOS = 64
 _CONSTRAINT_PATTERN = re.compile(r"([a-z_]+)=(.+)")
 
 
-def parse_constraint(text: str, send_currency: str | None = None, receive_currency: str | None = None) -> dict[str, Any]:
+def parse_constraint(text: str, send_currency: str | None = None, receive_currency: str | None = None,
+                     *, allow_baseline: bool = False) -> dict[str, Any]:
     """Parse one ``NAME=THRESHOLD`` constraint with strict kind and op matching."""
     match = _CONSTRAINT_PATTERN.fullmatch(text.strip())
     if match is None:
@@ -49,14 +51,15 @@ def parse_constraint(text: str, send_currency: str | None = None, receive_curren
         raise InputError(f"constraint {name} does not support an upper bound here; use the listed forms")
     if name.endswith("_at_least") and declaration["op"] != "at_least":
         raise InputError(f"constraint {name} does not support a lower bound")
-    threshold = require_decimal(threshold_text, f"constraint {name}")
+    relative = allow_baseline and threshold_text.strip() == "baseline"
+    threshold = None if relative else require_decimal(threshold_text, f"constraint {name}")
     unit = declaration["unit"]
     if unit == "cost" and send_currency:
         unit = f"cost {send_currency}"
     elif unit == "amount" and receive_currency:
         unit = f"amount {receive_currency}"
     return {"name": name, "metric": declaration["metric"], "op": declaration["op"],
-            "threshold": threshold, "unit": unit, "threshold_text": decimal_text(threshold)}
+            "threshold": threshold, "unit": unit, "threshold_text": "baseline" if threshold is None else decimal_text(threshold)}
 
 
 def _observed_value(evaluation: dict[str, Any], metric: str) -> Decimal:
@@ -75,13 +78,14 @@ def _satisfied(constraint: dict[str, Any], observed: Decimal) -> bool:
     return observed >= constraint["threshold"]
 
 
-def _scenario_units(scenario: Scenario, constraints: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _scenario_units(scenario: Scenario, constraints: list[str], *,
+                    allow_baseline: bool = False) -> list[dict[str, Any]]:
     send_currency = scenario.transaction.send_currency
     receive_currency = scenario.transaction.receive_currency
     parsed: list[dict[str, Any]] = []
     for raw in constraints:
         text = raw if isinstance(raw, str) else str(raw)
-        parsed.append(parse_constraint(text, send_currency, receive_currency))
+        parsed.append(parse_constraint(text, send_currency, receive_currency, allow_baseline=allow_baseline))
     if not parsed:
         raise InputError("declare at least one constraint")
     if len(parsed) > MAX_CONSTRAINTS:
@@ -89,7 +93,25 @@ def _scenario_units(scenario: Scenario, constraints: list[dict[str, Any]]) -> li
     return parsed
 
 
-def target_search(scenario: Scenario, parameter: str, values: list[Decimal], constraints: list[str]) -> dict[str, Any]:
+def _route_limits(scenario: Scenario, route: Route, limits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Resolve relative limits once against this route's original transaction."""
+    if all(item["threshold"] is not None for item in limits):
+        return limits
+    try:
+        original = evaluate_route(route, scenario.transaction).as_dict()
+    except (InputError, ValueError, DecimalException) as exc:
+        raise InputError(f"cannot establish baseline for {route.route_id}: {exc}") from exc
+    resolved = []
+    for item in limits:
+        if item["threshold"] is None:
+            value = _observed_value(original, item["metric"])
+            item = dict(item, threshold=value, threshold_text=decimal_text(value), baseline=True)
+        resolved.append(item)
+    return resolved
+
+
+def target_search(scenario: Scenario, parameter: str, values: list[Decimal], constraints: list[str], *,
+                  shared_routes: list[str] | None = None) -> dict[str, Any]:
     """Evaluate every declared candidate against every declared constraint.
 
     One row per (candidate, route, constraint). The summary marks the smallest
@@ -105,16 +127,23 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
         raise InputError("target search requires 1 to 64 candidate values")
     if len(candidate_values) != len(set(candidate_values)):
         raise InputError("target search candidate values must be distinct")
-    parsed_constraints = _scenario_units(scenario, constraints)
+    parsed_constraints = _scenario_units(scenario, constraints, allow_baseline=True)
     routes = sorted(scenario.routes, key=lambda item: item.route_id)
     if not routes:
         raise InputError("target search requires embedded routes")
-    # One summary row per route is part of the report. Counting only the
-    # candidate grid let that summary push the document past 512 rows.
-    if len(candidate_values) * len(routes) * len(parsed_constraints) + len(routes) > MAX_SENSITIVITY_ROWS:
+    if shared_routes is not None:
+        if len(shared_routes) < 2 or len(set(shared_routes)) != len(shared_routes):
+            raise InputError("select at least two distinct shared routes without repeats")
+        unknown = set(shared_routes) - {route.route_id for route in routes}
+        if unknown:
+            raise InputError(f"unknown shared route: {min(unknown)}")
+    # Include route summaries and the optional per-value intersection in the same budget.
+    per_value = len(routes) * len(parsed_constraints) + int(bool(shared_routes))
+    if len(candidate_values) * per_value + len(routes) > MAX_SENSITIVITY_ROWS:
         raise InputError("target search exceeds the row budget; reduce candidates, routes, or constraints")
 
     rows: list[dict[str, Any]] = []
+    limits = {route.route_id: _route_limits(scenario, route, parsed_constraints) for route in routes}
     feasible_by_route: dict[str, list[Decimal]] = {route.route_id: [] for route in routes}
     invalid_by_route: dict[str, int] = {route.route_id: 0 for route in routes}
     for value in candidate_values:
@@ -142,7 +171,7 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
                     })
                 continue
             all_pass = True
-            for constraint in parsed_constraints:
+            for constraint in limits[route.route_id]:
                 observed = _observed_value(evaluation, constraint["metric"])
                 passed = _satisfied(constraint, observed)
                 all_pass = all_pass and passed
@@ -150,7 +179,8 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
                     "parameter": parameter, "value": decimal_text(value), "route_id": route.route_id,
                     "constraint": constraint["name"], "observed": decimal_text(observed),
                     "threshold": constraint["threshold_text"], "satisfied": passed,
-                    "status": "evaluated", "status_detail": None, "unit": constraint["unit"],
+                    "status": "evaluated", "unit": constraint["unit"],
+                    "status_detail": "threshold from original transaction" if constraint.get("baseline") else None,
                 })
             if all_pass:
                 feasible_by_route[route.route_id].append(value)
@@ -173,7 +203,22 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
                 + (f"; {invalid_by_route[route.route_id]} candidate(s) could not be evaluated" if invalid_by_route[route.route_id] else ""),
                 "unit": "declared candidate",
             })
-    return {"report_version": "corridor-lab.analysis/v1", "analysis": "target-search",
+    shared: dict[str, Any] = {}
+    if shared_routes:
+        selected = sorted(shared_routes)
+        matches = []
+        for value in sorted(candidate_values):
+            blocked = [route_id for route_id in selected if value not in feasible_by_route[route_id]]
+            if not blocked:
+                matches.append(decimal_text(value))
+            rows.append({
+                "parameter": parameter, "value": decimal_text(value), "route_id": ", ".join(selected),
+                "constraint": "shared_feasibility", "observed": None, "threshold": None,
+                "satisfied": not blocked, "status": "shared", "unit": "declared candidate",
+                "status_detail": "failed or invalid on " + ", ".join(blocked) if blocked else "all selected routes pass",
+            })
+        shared = {"shared_routes": selected, "shared_values": matches, "shared_gate_passed": bool(matches)}
+    return {**shared, "report_version": "corridor-lab.analysis/v1", "analysis": "target-search",
             "scenario_id": scenario.scenario_id, "fictional": True,
             "columns": ["parameter", "value", "route_id", "constraint", "observed", "threshold", "satisfied", "status", "status_detail", "unit"],
             "rows": rows,
