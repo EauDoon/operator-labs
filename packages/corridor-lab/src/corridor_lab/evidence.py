@@ -69,7 +69,8 @@ def build_evidence(
     if not isinstance(report, dict) or "report_version" not in report:
         raise InputError("evidence requires a rendered corridor-lab report")
     if scenario_directory:
-        scenario_text = f"each JSON scenario in {scenario_directory}"
+        scenario_text = (f"retried scenarios in {scenario_directory}" if "retry" in report
+                         else f"each JSON scenario in {scenario_directory}")
         routes_text = "routes embedded in each scenario"
     else:
         scenario_text = scenario_source or "built-in fictional demo"

@@ -324,6 +324,8 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("input_dir", help="directory of fictional scenario JSON files")
     batch.add_argument("--recursive", action="store_true", help="include JSON files in subdirectories")
     batch.add_argument("--include-paths", action="store_true", help="add each scenario's relative path to the batch report")
+    batch.add_argument("--baseline", help="compare by relative path against a full batch JSON report with paths")
+    batch.add_argument("--retry-unresolved", action="store_true", help="only evaluate unresolved baseline paths")
     _add_output_options(batch, formats=FRONTIER_REPORT_FORMATS)
 
     project = commands.add_parser("project", help="manage a saved, portable local project")
@@ -922,7 +924,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _command_formats(args.command),
         )
         if args.command == "batch":
-            batch_report = _batch(args.input_dir, args.recursive, args.include_paths)
+            batch_report = _batch(args.input_dir, args.recursive, args.include_paths,
+                                  baseline=args.baseline, retry_unresolved=args.retry_unresolved)
             _emit(render_report(batch_report, output_format), args.output)
             _write_evidence(args, batch_report)
             if batch_report["status"] == "pass":

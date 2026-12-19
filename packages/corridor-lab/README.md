@@ -39,6 +39,24 @@ to the quick-start `compare` command. The tool validates the route folder,
 then computes the ranking and break-even pairs for the selection. Unknown
 and repeated identifiers return exit 2.
 
+To review a changed portfolio, save a full report with relative paths outside
+the input directory. Use the same recursive scope on the next run.
+
+```text
+corridorlab batch portfolio --recursive --include-paths --output prior.json
+corridorlab batch portfolio --recursive --include-paths --baseline prior.json
+corridorlab batch portfolio --recursive --include-paths --baseline prior.json --retry-unresolved
+```
+
+The second command compares results by path even if the item numbers moved.
+It lists added, removed, recovered and regressed paths. For matching statuses
+it compares the report content, including errors, to classify changes.
+The current evaluations determine the exit status. The third command only
+evaluates the prior unresolved paths. Its status covers those paths alone.
+It counts omitted files in the current scan and refuses missing retry targets
+or a baseline with no outstanding errors. Keep the original full report.
+A partial retry cannot serve as the next baseline.
+
 Each result is deterministic. JSON reports are canonical, UTF-8, sorted-key
 documents with an LF terminator. Compare, evaluate, sensitivity, and
 stress-grid also accept `--format csv` or `--format markdown`. Pareto and batch
