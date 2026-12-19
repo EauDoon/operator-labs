@@ -111,6 +111,40 @@ class VariantLibraryTests(unittest.TestCase):
 
 
 class VariantCliTests(unittest.TestCase):
+    def test_multiple_experiments_and_colliding_base_label(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            root = Path(tmp)
+            project = root / "project"
+            project.mkdir()
+            source = root / "scenario.json"
+            source.write_text(json.dumps(scenario(routes=[route()])), encoding="utf-8")
+            experiments = [f"p{i}:deadline-target:probability=0.9" for i in range(33)]
+            definitions = [arg for spec in experiments for arg in ("--experiment", spec)]
+            self.assertEqual(cli_main(["project", "create", "--directory", str(project), "--project-id", "review",
+                                       "--scenario", str(source), *definitions]), 0)
+            self.assertEqual(cli_main(["project", "add-variant", str(project), "--variant", "scenario",
+                                       "--changes", "transaction.deadline_hours=2"]), 0)
+            report, evidence = root / "report.json", root / "proof.json"
+            args = ["project", "run-variants", str(project), "--include-base", "--output", str(report),
+                    "--evidence", str(evidence), "--format", "json"]
+
+            def run(*names):
+                return cli_main([*args, *(arg for name in names for arg in ("--experiment", name))])
+
+            self.assertEqual(run("p1", "p0", "p1"), 0)
+            saved = json.loads(report.read_bytes())
+            self.assertEqual(json.loads(evidence.read_bytes())["report"], saved)
+            self.assertEqual([(row["variant"], row["experiment"]) for row in saved["items"]],
+                             [(label, name) for label in ("Base scenario (scenario)", "scenario")
+                              for name in ("p0", "p1")])
+            names = [f"p{i}" for i in range(33)]
+            self.assertEqual(run(*names[:32]), 0)
+            self.assertEqual(len(json.loads(report.read_bytes())["items"]), 64)
+            before = report.read_bytes(), evidence.read_bytes()
+            for request in [names, ["missing", "p0"]]:
+                self.assertEqual(run(*request), 2)
+                self.assertEqual((report.read_bytes(), evidence.read_bytes()), before)
+
     def test_reopen_and_repair_a_chain_after_route_refresh(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             root = Path(tmp)
