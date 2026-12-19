@@ -73,6 +73,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Added
 
+- Corridor Lab can compare a portfolio against a prior batch by path and retry just the scenarios that were unresolved.
+
 - Use `corridorlab project replace-experiment` to revise saved experiments by name in one batch while preserving their order.
 
 - Corridor Lab correctly materializes a selected variant named `scenario` and distinguishes both cases when a variant shares a base label in a comparison or robustness review.

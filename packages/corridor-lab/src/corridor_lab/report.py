@@ -324,6 +324,13 @@ def render_markdown(report: dict[str, object]) -> str:
             if include_errors:
                 values.append(_batch_item_error(item))
             lines.append("| " + " | ".join(_cell(value) for value in values) + " |")
+        if "changes" in report:
+            lines.extend(["", "## Changes since baseline", ""])
+            for group, names in report["changes"].items():
+                lines.append(f"- {group} ({len(names)})" + (" " + ", ".join(map(_cell, names)) if names else ""))
+        if "retry" in report:
+            retry = report["retry"]
+            lines.extend(["", f"Retry only. Evaluated {retry['selected']}, omitted {retry['omitted']} from this scan."])
         return "\n".join(lines) + "\n"
     if report.get("report_version") == "corridor-lab.pareto/v1":
         lines = ["# Corridor Lab Pareto frontier", "", f"Synthetic scenario: `{scenario_id}`", "", "| Route | Expected recipient | Expected sender cost |", "| --- | ---: | ---: |"]

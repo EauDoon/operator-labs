@@ -68,6 +68,56 @@ class ScenarioTests(unittest.TestCase):
         self.assertIn('"status":"unresolved"', stdout.getvalue())
         self.assertIn("inside.json: batch input changed while being read", stderr.getvalue())
 
+    def test_compare_batch_paths_across_renumbered_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "inputs"
+            root.mkdir()
+            valid = json.dumps(scenario(routes=[route()]))
+            (root / "gone.json").write_text(valid, encoding="utf-8")
+            broken = root / "repair.json"
+            broken.write_text("{", encoding="utf-8")
+            prior = Path(directory) / "baseline.json"
+            args = ["batch", str(root), "--include-paths", "--format", "json"]
+            with redirect_stderr(StringIO()):
+                self.assertEqual(main([*args, "--output", str(prior)]), 2)
+            broken.write_text(valid, encoding="utf-8")
+            (root / "gone.json").rename(root / "z.json")
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                self.assertEqual(main([*args, "--baseline", str(prior)]), 0)
+            changes = json.loads(stdout.getvalue())["changes"]
+            self.assertEqual(changes["added"], ["z.json"])
+            self.assertEqual(changes["removed"], ["gone.json"])
+            self.assertEqual(changes["recovered"], ["repair.json"])
+
+    def test_retry_requires_all_prior_unresolved_scenarios_and_reads_only_them(self):
+        from corridor_lab.batching import read_scanned_scenario
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "inputs"
+            root.mkdir()
+            valid = json.dumps(scenario(routes=[route()]))
+            (root / "good.json").write_text(valid, encoding="utf-8")
+            broken = root / "bad.json"
+            broken.write_text("{", encoding="utf-8")
+            prior = Path(directory) / "baseline.json"
+            args = ["batch", str(root), "--include-paths", "--format", "json"]
+            with redirect_stderr(StringIO()):
+                self.assertEqual(main([*args, "--output", str(prior)]), 2)
+            retry = [*args, "--baseline", str(prior), "--retry-unresolved"]
+            broken.write_text(valid, encoding="utf-8")
+            stdout = StringIO()
+            with patch("corridor_lab.batching.read_scanned_scenario", wraps=read_scanned_scenario) as read:
+                with redirect_stdout(stdout):
+                    self.assertEqual(main(retry), 0)
+                read.assert_called_once()
+                self.assertEqual(read.call_args.args[0], broken.resolve())
+            self.assertEqual(json.loads(stdout.getvalue())["retry"], {"selected": 1, "omitted": 1})
+            broken.unlink()
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
+                self.assertEqual(main(retry), 2)
+                self.assertEqual(out.getvalue(), "")
+
     def test_batch_rejects_empty_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             stdout = StringIO()
