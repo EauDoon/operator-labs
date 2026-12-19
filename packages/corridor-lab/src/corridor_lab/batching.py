@@ -10,6 +10,8 @@ from pathlib import Path
 from .canonical import (
     MAX_BATCH_SCENARIOS,
     MAX_INPUT_BYTES,
+    MAX_REPORT_BYTES,
+    load_json,
     InputError,
     parse_json_bytes,
 )
@@ -58,11 +60,68 @@ def _failure_text(exc: BaseException) -> str:
     return f"{message}: {cause_text}"
 
 
-def run_scenario_batch(input_dir: str, recursive: bool, include_paths: bool) -> dict[str, object]:
+def _previous_batch(source: str, root: Path) -> dict[str, dict]:
+    path = Path(_require_text(source, "--baseline"))
+    if path.resolve().is_relative_to(root):
+        raise InputError("keep the baseline outside the batch input directory")
+    document = load_json(path, max_bytes=MAX_REPORT_BYTES)
+    if (not isinstance(document, dict) or document.get("report_version") != "corridor-lab.batch/v1"
+            or "retry" in document or not isinstance(document.get("items"), list)
+            or not 1 <= len(document["items"]) <= MAX_BATCH_SCENARIOS):
+        raise InputError("expected a full batch JSON report for --baseline")
+    previous = {}
+    for index, item in enumerate(document["items"], start=1):
+        if not isinstance(item, dict) or item.get("id") != f"scenario-{index:04d}":
+            raise InputError("invalid baseline batch item")
+        name = item.get("path")
+        if (not isinstance(name, str) or not name.lower().endswith(".json") or name in previous
+                or any(part in ("", ".", "..") for part in name.split("/"))):
+            raise InputError("baseline requires unique relative paths from --include-paths")
+        result = item.get("report")
+        if not isinstance(result, dict):
+            raise InputError("missing baseline item report")
+        if item.get("status") == "unresolved":
+            if result.get("status") != "unresolved" or not isinstance(result.get("error"), str):
+                raise InputError("invalid unresolved baseline item")
+        elif item.get("status") != "pass" or result.get("report_version") != "corridor-lab.report/v1":
+            raise InputError("invalid passing baseline item")
+        previous[name] = item
+    status = "unresolved" if any(row["status"] == "unresolved" for row in previous.values()) else "pass"
+    if document.get("status") != status:
+        raise InputError("baseline status disagrees with its items")
+    return previous
+
+
+def _batch_changes(previous: dict[str, dict], items: list[dict]) -> dict[str, list[str]]:
+    current = {item["path"]: item for item in items}
+    changes: dict[str, list[str]] = {
+        "added": [], "removed": [], "recovered": [], "regressed": [], "changed": [], "unchanged": [],
+    }
+    for path in sorted(previous.keys() | current.keys(), key=lambda key: (key.casefold(), key)):
+        old, new = previous.get(path), current.get(path)
+        if old is None:
+            group = "added"
+        elif new is None:
+            group = "removed"
+        elif old["status"] != new["status"]:
+            group = "recovered" if new["status"] == "pass" else "regressed"
+        else:
+            group = "unchanged" if old["report"] == new["report"] else "changed"
+        changes[group].append(path)
+    return changes
+
+
+def run_scenario_batch(input_dir: str, recursive: bool, include_paths: bool, *,
+                       baseline: str | None = None, retry_unresolved: bool = False) -> dict[str, object]:
     displayed = Path(_require_text(input_dir, "input_dir"))
     root = displayed.resolve()
     if not root.is_dir():
         raise InputError(f"batch input_dir must be a directory: {displayed}")
+    if retry_unresolved and baseline is None:
+        raise InputError("--retry-unresolved requires --baseline")
+    if baseline is not None and not include_paths:
+        raise InputError("use --include-paths for a batch with --baseline")
+    previous = _previous_batch(baseline, root) if baseline is not None else {}
     iterator = root.rglob("*") if recursive else root.iterdir()
     paths: list[tuple[Path, os.stat_result]] = []
     over_limit = False
@@ -99,6 +158,14 @@ def run_scenario_batch(input_dir: str, recursive: bool, include_paths: bool) -> 
         raise InputError(f"batch input_dir contains no JSON scenario files: {displayed}")
     if over_limit or len(paths) > MAX_BATCH_SCENARIOS:
         raise InputError(f"batch exceeds the {MAX_BATCH_SCENARIOS}-scenario budget")
+    scanned = len(paths)
+    if retry_unresolved:
+        retry = {name for name, row in previous.items() if row["status"] == "unresolved"}
+        if not retry:
+            raise InputError("baseline has no unresolved scenarios")
+        paths = [(path, meta) for path, meta in paths if path.relative_to(root).as_posix() in retry]
+        if len(paths) != len(retry):
+            raise InputError("some unresolved scenarios are absent from this scan")
     items: list[dict[str, object]] = []
     for index, (path, metadata) in enumerate(paths, start=1):
         relative = path.relative_to(root).as_posix()
@@ -112,4 +179,13 @@ def run_scenario_batch(input_dir: str, recursive: bool, include_paths: bool) -> 
         if include_paths:
             item["path"] = relative
         items.append(item)
-    return {"report_version": "corridor-lab.batch/v1", "status": "unresolved" if any(item["status"] == "unresolved" for item in items) else "pass", "items": items}
+    batch: dict[str, object] = {
+        "report_version": "corridor-lab.batch/v1",
+        "status": "unresolved" if any(item["status"] == "unresolved" for item in items) else "pass",
+        "items": items,
+    }
+    if retry_unresolved:
+        batch["retry"] = {"selected": len(items), "omitted": scanned - len(items)}
+    elif previous:
+        batch["changes"] = _batch_changes(previous, items)
+    return batch
