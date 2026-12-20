@@ -43,7 +43,16 @@ def render_csv(report: dict[str, object]) -> str:
     if report.get("report_version") == "corridor-lab.analysis/v1":
         return _csv_text(report["rows"], report["columns"])
     if report.get("report_version") == "corridor-lab.scenario-diff/v1":
-        return _csv_text(report["rows"], ["route_id", "metric", "baseline", "candidate", "delta"])
+        fields = ["route_id", "metric", "baseline", "candidate", "delta"]
+        if "mapped_routes" in report:
+            fields.insert(0, "baseline_route_id")
+        if "regression_gate_passed" in report:
+            fields.extend(["max_regression", "within_limit", "regression_gate_passed"])
+            rows = [dict(row, regression_gate_passed=report["regression_gate_passed"]) for row in report["rows"]]
+            rows.extend({"route_id": old, "metric": "removed_route", "regression_gate_passed": False}
+                        for old in report["removed_routes"])
+            return _csv_text(rows, fields)
+        return _csv_text(report["rows"], fields)
     if report.get("report_version") == "corridor-lab.pareto/v1":
         frontier = report.get("frontier")
         if not isinstance(frontier, list):
@@ -294,9 +303,22 @@ def render_markdown(report: dict[str, object]) -> str:
             lines.append("| " + " | ".join(_cell(row.get(column, "")) for column in columns) + " |")
         return "\n".join(lines) + "\n"
     if report.get("report_version") == "corridor-lab.scenario-diff/v1":
-        lines.extend(["Deltas are candidate minus baseline, in the declared metric units. Changes may combine multiple assumptions.", "", "| Route | Metric | Baseline | Candidate | Delta |", "| --- | --- | ---: | ---: | ---: |"])
+        fields = ["route_id", "metric", "baseline", "candidate", "delta"]
+        labels = ["Route", "Metric", "Baseline", "Candidate", "Delta"]
+        align = ["---", "---", "---:", "---:", "---:"]
+        if "mapped_routes" in report:
+            fields.insert(0, "baseline_route_id")
+            labels.insert(0, "Baseline route")
+            align.insert(0, "---")
+        if "regression_gate_passed" in report:
+            fields.extend(["max_regression", "within_limit"])
+            labels.extend(["Max regression", "Within limit"])
+            align.extend(["---:", "---"])
+            lines.append("Regression gate: " + ("pass" if report["regression_gate_passed"] else "fail"))
+        lines.extend(["Deltas are candidate minus baseline, in the declared metric units. Changes may combine multiple assumptions.",
+                      "", "| " + " | ".join(labels) + " |", "| " + " | ".join(align) + " |"])
         for row in report["rows"]:
-            lines.append("| " + " | ".join(_cell(row[key]) for key in ("route_id", "metric", "baseline", "candidate", "delta")) + " |")
+            lines.append("| " + " | ".join(_cell(row.get(key, "")) for key in fields) + " |")
         for key in ("added_routes", "removed_routes"):
             lines.extend(["", _cell(key) + ": " + (", ".join(_cell(v) for v in report[key]) or "none")])
         return "\n".join(lines) + "\n"
