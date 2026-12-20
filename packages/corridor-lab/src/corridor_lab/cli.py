@@ -230,6 +230,10 @@ def build_parser() -> argparse.ArgumentParser:
         if name in QUANTILES | TAILS:
             risk.add_argument("--probability", required=True,
                               help="conditional quantile or worst tail mass, greater than 0 and at most 1")
+        if name == "unresolved-outlook":
+            risk.add_argument("--at-hours", required=True, action="append", help="nonnegative time since initiation")
+        if name == "recovery-target":
+            risk.add_argument("--amount", required=True, action="append", help="expected cash in sender currency")
         _add_output_options(risk)
     starter = commands.add_parser("init", help="create a fictional scenario at a new file path")
     starter.add_argument("--output", required=True, help="new scenario JSON file, never overwritten")
@@ -973,7 +977,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         scenario = load_scenario(_require_cli_text(args.scenario, "scenario"))
         report: dict[str, object]
         if args.command in VIEWS:
-            report = risk_report(scenario, args.command, getattr(args, "probability", None))
+            parameters = {}
+            for field in ("at_hours", "amount"):
+                values = getattr(args, field, None)
+                if values is not None:
+                    if len(values) != 1:
+                        raise InputError(f"provide --{field.replace('_', '-')} only once")
+                    parameters[field] = values[0]
+            report = risk_report(scenario, args.command, getattr(args, "probability", None), **parameters)
         elif args.command == "cost-ledger":
             report = cost_ledger(scenario)
         elif args.command == "deadline-target":
