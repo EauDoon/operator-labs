@@ -48,6 +48,10 @@ corridorlab batch portfolio --recursive --include-paths --baseline prior.json
 corridorlab batch portfolio --recursive --include-paths --baseline prior.json --retry-unresolved
 ```
 
+If a scenario moved, add `--map-path old.json=folder/new.json` to the comparison or retry. Repeat once per move. Each source must have disappeared and each destination must be newly scanned. The report keeps the explicit mapping and classifies the result at its new path.
+
+For a full comparison, add `--require-baseline-coverage` to check that every prior scenario is represented after mapping. Coverage is separate from evaluation status. Missing paths produce exit 1 when all evaluations pass. Unresolved input still exits 2. A partial retry cannot prove coverage.
+
 The second command compares results by path even if the item numbers moved.
 It lists added, removed, recovered and regressed paths. For matching statuses
 it compares the report content, including errors, to classify changes.
