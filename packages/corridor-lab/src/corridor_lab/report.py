@@ -358,6 +358,24 @@ def render_markdown(report: dict[str, object]) -> str:
         lines = ["# Corridor Lab Pareto frontier", "", f"Synthetic scenario: `{scenario_id}`", "", "| Route | Expected recipient | Expected sender cost |", "| --- | ---: | ---: |"]
         for item in report.get("frontier", []):
             lines.append(f"| {_cell(item.get('route_id', ''))} | {_cell(item.get('expected_recipient_amount', ''))} | {_cell(item.get('expected_sender_cost', ''))} |")
+        if "excluded" in report:
+            lines.extend(["", "## Declared guardrails", ""])
+            for name, value in report["objective"]["guardrails"].items():
+                lines.append(f"- {_cell(name)} = {_cell(value)}")
+            if not report["frontier"]:
+                lines.append("- No eligible routes.")
+            for row in report["excluded"]:
+                lines.append(f"- {_cell(row['route_id'])} excluded for {_cell(', '.join(row['failed_guardrails']))}")
+        if "dominated" in report:
+            lines.extend(["", "## Dominated routes", ""])
+            if not report["dominated"]:
+                lines.append("None.")
+            for row in report["dominated"]:
+                for alt in row["by"]:
+                    lines.append(
+                        f"- {_cell(alt['route_id'])} over {_cell(row['route_id'])} "
+                        f"with sender saving {_cell(alt['sender_saving'])} and recipient gain {_cell(alt['recipient_gain'])}"
+                    )
         lines.extend(["", "Both explicit metrics remain visible. No composite score is calculated."])
         return "\n".join(lines) + "\n"
     if "rows" in report:

@@ -33,7 +33,7 @@ from .canonical import (
 )
 from .batching import run_scenario_batch as _batch
 from .route_risk import QUANTILES, TAILS, VIEWS, risk_report
-from .comparison import compare_routes, evaluate_scenario, pareto_frontier
+from .comparison import compare_routes, evaluate_scenario, pareto_analysis
 from .model import evaluate_route
 from .projects import (
     MAX_EXPERIMENTS,
@@ -334,6 +334,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_output_options(stress)
     pareto = commands.add_parser("pareto", help="show the explicit two-metric Pareto frontier")
     _add_scenario_argument(pareto)
+    pareto.add_argument("--eligible-only", action="store_true", help="apply declared guardrails before dominance")
+    pareto.add_argument("--explain-dominance", action="store_true", help="show frontier alternatives and metric differences")
     _add_output_options(pareto, formats=FRONTIER_REPORT_FORMATS)
     batch = commands.add_parser("batch", help="evaluate a bounded directory of fictional scenarios")
     batch.add_argument("input_dir", help="directory of fictional scenario JSON files")
@@ -1047,7 +1049,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not scenario.routes:
                 raise InputError("pareto requires routes embedded in the scenario")
             evaluations = [evaluate_route(route, scenario.transaction) for route in sorted(scenario.routes, key=lambda item: item.route_id)]
-            report = {"report_version": "corridor-lab.pareto/v1", "scenario_id": scenario.scenario_id, "fictional": True, "frontier": pareto_frontier(evaluations)}
+            if args.eligible_only and scenario.objective is None:
+                raise InputError("--eligible-only requires a scenario objective")
+            report = {"report_version": "corridor-lab.pareto/v1", "scenario_id": scenario.scenario_id, "fictional": True}
+            report.update(pareto_analysis(
+                evaluations, scenario.objective if args.eligible_only else None, explain=args.explain_dominance
+            ))
         else:
             raise InputError(f"unsupported command: {args.command}")
         _emit(render_report(report, output_format), args.output)
