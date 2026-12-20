@@ -98,27 +98,45 @@ def resolution_quantiles(scenario: Scenario, probabilities: list[Decimal]) -> di
         "Earliest final-state time whose cumulative probability reaches the requested quantile. Includes failure recovery; not conditional delivery latency and never interpolated.")
 
 
-def loss_profile(scenario: Scenario) -> dict:
-    """Exact exceedance of unreturned principal at each declared loss breakpoint."""
+def loss_profile(scenario: Scenario, *, thresholds: list[Decimal] | None = None,
+                 max_exceedance: str | None = None) -> dict:
+    """Evaluate strict loss exceedance and optionally invert the route's discrete distribution."""
+    requested = None if thresholds is None else require_decimal_values(thresholds, "thresholds")
+    if requested is not None and (not requested or len(requested) > MAX_SENSITIVITY_VALUES
+                                  or any(value < 0 for value in requested)):
+        raise InputError(f"provide 1 to {MAX_SENSITIVITY_VALUES} nonnegative thresholds")
+    cap = None if max_exceedance is None else require_decimal(max_exceedance, "max-exceedance")
+    if cap is not None and not 0 <= cap <= 1:
+        raise InputError("--max-exceedance must be between zero and one")
+    columns = ["route_id", "send_currency", "loss_threshold_send",
+               "probability_above_threshold", "expected_excess_loss_send"]
+    if cap is not None:
+        columns.extend(["max_exceedance", "minimum_threshold_send"])
     rows = []
     with local_decimal_context():
         for evaluation in _evaluations(scenario):
             losses = [(scenario.transaction.send_amount - outcome.recovery_amount_send, outcome.probability)
                       for outcome in evaluation.route.outcomes if outcome.completion == "failure"]
-            thresholds = sorted({Decimal(0), *(loss for loss, _ in losses)})
-            if len(rows) + len(thresholds) > MAX_SENSITIVITY_ROWS:
+            points = sorted({Decimal(0), *(loss for loss, _ in losses)})
+            levels = points if requested is None else requested
+            limit = {}
+            if cap is not None:
+                # Strict exceedance can drop only at a declared loss, including equality.
+                minimum = next(point for point in points
+                               if sum((w for loss, w in losses if loss > point), Decimal(0)) <= cap)
+                limit = {"max_exceedance": decimal_text(cap), "minimum_threshold_send": decimal_text(minimum)}
+            if len(rows) + len(levels) > MAX_SENSITIVITY_ROWS:
                 raise InputError("loss profile exceeds the row budget")
             # ponytail: bounded outcome scan per breakpoint; suffix sums if outcome limits grow.
-            for threshold in thresholds:
+            for threshold in levels:
                 probability = sum((weight for loss, weight in losses if loss > threshold), Decimal(0))
                 excess = sum((weight * (loss - threshold) for loss, weight in losses if loss > threshold), Decimal(0))
                 rows.append({"route_id": evaluation.route.route_id,
                     "send_currency": scenario.transaction.send_currency,
                     "loss_threshold_send": decimal_text(threshold),
                     "probability_above_threshold": decimal_text(probability),
-                    "expected_excess_loss_send": decimal_text(excess)})
-    return _table(scenario, "loss-profile", ["route_id", "send_currency", "loss_threshold_send",
-        "probability_above_threshold", "expected_excess_loss_send"], rows,
+                    "expected_excess_loss_send": decimal_text(excess), **limit})
+    return _table(scenario, "loss-profile", columns, rows,
         "Strictly greater than each unreturned-principal threshold; expected excess is unconditional. Fees, liquidity carry, and receive-currency FX spread are excluded. Declared synthetic outcomes only.")
 
 

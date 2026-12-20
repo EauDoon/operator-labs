@@ -954,6 +954,8 @@ failure-loss breakpoint, plus expected excess loss above that breakpoint. At zer
 expected excess reconciles to model failure cost. Fees and liquidity carry are
 excluded; full recovery has no principal loss. This is a synthetic distribution.
 
+Use `--thresholds 10,20` to compare routes at common amounts in the sending currency, in the order supplied. A loss of exactly 20 contributes nothing above 20. Add `--max-exceedance 0.015` to find the smallest nonnegative threshold per route that leaves at most 1.5% probability above it. The calculation uses the full declared distribution even when you select custom rows. The cap and minimum appear alongside each row in JSON, Markdown and CSV.
+
 `corridorlab resolution-quantiles scenario.json --probabilities 0.5,0.9,0.99,1`
 reports exact discrete final-state times, including failure recovery. Probabilities
 must be distinct and greater than zero through one; zero is undefined for this

@@ -252,6 +252,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_output_options(quantiles)
     losses = commands.add_parser("loss-profile", help="inspect declared principal-loss exceedance probabilities")
     _add_scenario_argument(losses)
+    losses.add_argument("--thresholds", help="distinct nonnegative loss levels in send units, comma separated")
+    losses.add_argument("--max-exceedance", help="solve for the smallest threshold meeting a probability cap in [0,1]")
     _add_output_options(losses)
     feasible = commands.add_parser("feasible-amount", help="inspect minimum amounts satisfying declared fee and recovery bounds")
     _add_scenario_argument(feasible)
@@ -1019,7 +1021,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "resolution-quantiles":
             report = resolution_quantiles(scenario, _parse_values(args.probabilities, "--probabilities"))
         elif args.command == "loss-profile":
-            report = loss_profile(scenario)
+            levels = None if args.thresholds is None else _parse_values(args.thresholds, "--thresholds")
+            report = loss_profile(scenario, thresholds=levels, max_exceedance=args.max_exceedance)
         elif args.command == "feasible-amount":
             report = feasible_amount(scenario)
         elif args.command == "guardrail-headroom":
