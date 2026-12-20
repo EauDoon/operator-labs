@@ -92,6 +92,21 @@ def _previous_batch(source: str, root: Path) -> dict[str, dict]:
     return previous
 
 
+def _mapped_paths(mappings: list[str], previous: dict[str, dict], current: set[str]) -> dict[str, str]:
+    """Match only a disappeared baseline path to a newly present path."""
+    moves: dict[str, str] = {}
+    destinations: set[str] = set()
+    for spec in mappings:
+        old, sep, new = spec.partition("=")
+        if not sep or old not in previous or old in current or new not in current or new in previous:
+            raise InputError("--map-path requires a removed baseline path and a new scanned path as OLD=NEW")
+        if old in moves or new in destinations:
+            raise InputError("--map-path requires unique sources and destinations")
+        moves[old] = new
+        destinations.add(new)
+    return dict(sorted(moves.items()))
+
+
 def _batch_changes(previous: dict[str, dict], items: list[dict]) -> dict[str, list[str]]:
     current = {item["path"]: item for item in items}
     changes: dict[str, list[str]] = {
@@ -112,11 +127,16 @@ def _batch_changes(previous: dict[str, dict], items: list[dict]) -> dict[str, li
 
 
 def run_scenario_batch(input_dir: str, recursive: bool, include_paths: bool, *,
-                       baseline: str | None = None, retry_unresolved: bool = False) -> dict[str, object]:
+                       baseline: str | None = None, retry_unresolved: bool = False,
+                       map_paths: list[str] | None = None, require_baseline_coverage: bool = False) -> dict[str, object]:
     displayed = Path(_require_text(input_dir, "input_dir"))
     root = displayed.resolve()
     if not root.is_dir():
         raise InputError(f"batch input_dir must be a directory: {displayed}")
+    if (map_paths or require_baseline_coverage) and baseline is None:
+        raise InputError("--map-path and --require-baseline-coverage require --baseline")
+    if require_baseline_coverage and retry_unresolved:
+        raise InputError("a partial retry cannot establish full baseline coverage")
     if retry_unresolved and baseline is None:
         raise InputError("--retry-unresolved requires --baseline")
     if baseline is not None and not include_paths:
@@ -159,6 +179,9 @@ def run_scenario_batch(input_dir: str, recursive: bool, include_paths: bool, *,
     if over_limit or len(paths) > MAX_BATCH_SCENARIOS:
         raise InputError(f"batch exceeds the {MAX_BATCH_SCENARIOS}-scenario budget")
     scanned = len(paths)
+    moves = _mapped_paths(map_paths or [], previous, {path.relative_to(root).as_posix() for path, _ in paths})
+    if moves:
+        previous = {moves.get(key, key): item for key, item in previous.items()}
     if retry_unresolved:
         retry = {name for name, row in previous.items() if row["status"] == "unresolved"}
         if not retry:
@@ -184,8 +207,13 @@ def run_scenario_batch(input_dir: str, recursive: bool, include_paths: bool, *,
         "status": "unresolved" if any(item["status"] == "unresolved" for item in items) else "pass",
         "items": items,
     }
+    if moves:
+        batch["path_map"] = moves
     if retry_unresolved:
         batch["retry"] = {"selected": len(items), "omitted": scanned - len(items)}
     elif previous:
-        batch["changes"] = _batch_changes(previous, items)
+        changes = _batch_changes(previous, items)
+        batch["changes"] = changes
+        if require_baseline_coverage:
+            batch["coverage"] = {"complete": not changes["removed"], "missing": changes["removed"]}
     return batch
