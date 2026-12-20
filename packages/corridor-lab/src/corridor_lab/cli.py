@@ -284,6 +284,10 @@ def build_parser() -> argparse.ArgumentParser:
     robustness.add_argument("--constraint", action="append", required=True, help=TARGET_CONSTRAINT_HELP)
     robustness.add_argument("--require-route", action="append", default=[], metavar="ID",
                             help="exit 1 unless this route meets every constraint in every scenario (repeatable)")
+    robustness.add_argument("--min-passing-routes", type=int, metavar="N",
+                            help="exit 1 if any scenario has fewer than N routes satisfying all constraints")
+    robustness.add_argument("--worst-margin", action="store_true",
+                            help="show signed headroom and mark every worst result per route and constraint")
     _add_output_options(robustness)
 
     diff = commands.add_parser("diff", help="compare two fictional scenario evaluations")
@@ -950,7 +954,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 path = _require_cli_text(raw, "scenario")
                 labels.append(path)
                 scenarios.append(load_scenario(path))
-            report = robustness_review(scenarios, labels, list(args.constraint))
+            report = robustness_review(scenarios, labels, list(args.constraint),
+                                       min_passing_routes=args.min_passing_routes, worst_margin=args.worst_margin)
             required = args.require_route
             summaries = {row["route_id"]: row for row in report["rows"] if row["constraint"] == "first_failing_scenario"}
             if len(set(required)) != len(required) or any(route not in summaries for route in required):
@@ -973,6 +978,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else:
                     _write_error(f"required route {route} was evaluated in {row['evaluated_scenarios']} "
                                  f"of {row['supplied_scenarios']} scenarios, first absent from {row['first_missing_scenario']}")
+            if report.get("coverage_gate_passed") is False:
+                for row in report["rows"]:
+                    if row.get("shortfall"):
+                        _write_error(f"{row['scenario']} needs {row['shortfall']} more passing routes")
+                return 1
             return int(bool(failed))
         scenario = load_scenario(_require_cli_text(args.scenario, "scenario"))
         report: dict[str, object]
