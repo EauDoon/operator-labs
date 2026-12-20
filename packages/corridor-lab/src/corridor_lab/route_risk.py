@@ -14,6 +14,8 @@ VIEWS = {
     "delay-tail": "Average final resolution time in the slowest declared probability mass.",
     "resolution-spread": "Weighted variance, standard deviation and mean absolute deviation of final resolution time.",
     "deadline-states": "Partition the probability mass at the deadline into disjoint operational states.",
+    "unresolved-outlook": "Remaining time and deadline delivery among outcomes still unresolved at the checkpoint.",
+    "recovery-target": "Earliest time that expected sender-currency recovery reaches a declared amount.",
     "overrun": "Expected hours beyond the deadline, with separate late delivery and failure-resolution contributions.",
     "recovery-cash": "Probability-weighted recovery cash received by the deadline versus still to come.",
     "loss-attribution": "Identify the largest contributors to expected principal loss and each one's share.",
@@ -44,12 +46,47 @@ def tail_mean(points, fraction):
     return subtotal / fraction
 
 
-def risk_report(scenario, view, probability=None):
+def _unresolved(outcomes, checkpoint, deadline):
+    pending = [o for o in outcomes if o.resolution_hours > checkpoint]
+    mass = sum((o.probability for o in pending), ZERO)
+    recovering = sum((o.probability for o in pending
+                      if o.completion == "failure" and o.delay_hours <= checkpoint), ZERO)
+    timely = sum((o.probability for o in pending
+                  if o.completion == "success" and o.delay_hours <= deadline), ZERO)
+    remaining = sum((o.probability * (o.resolution_hours - checkpoint) for o in pending), ZERO)
+    return {"at_hours": checkpoint, "deadline_hours": deadline, "unresolved_probability": mass,
+            "conditional_recovery_pending": recovering / mass if mass else None,
+            "conditional_delivery_by_deadline": timely / mass if mass else None,
+            "conditional_mean_remaining_hours": remaining / mass if mass else None}
+
+
+def _recovery_target(outcomes, amount, currency):
+    events = {}
+    for outcome in outcomes:
+        if outcome.completion == "failure":
+            time = outcome.resolution_hours
+            events[time] = events.get(time, ZERO) + outcome.probability * outcome.recovery_amount_send
+    earliest = ZERO if amount == ZERO else None
+    recovered = ZERO
+    for time, value in sorted(events.items()):
+        recovered += value
+        if earliest is None and recovered >= amount:
+            earliest = time
+    return {"send_currency": currency, "target_expected_recovery_send": amount,
+            "maximum_expected_recovery_send": recovered, "earliest_hours": earliest,
+            "status": "reached" if earliest is not None else "unreachable"}
+
+
+def risk_report(scenario, view, probability=None, *, at_hours=None, amount=None):
     tx = scenario.transaction
     rows = []
     fraction = None
     if view in QUANTILES | TAILS:
         fraction = require_decimal(probability, "probability", positive=True, maximum=ONE)
+    if view == "unresolved-outlook":
+        at_hours = require_decimal(at_hours, "at-hours", minimum=ZERO)
+    if view == "recovery-target":
+        amount = require_decimal(amount, "amount", minimum=ZERO)
     with local_decimal_context():
         for ev in _evaluations(scenario):
             outcomes = ev.route.outcomes
@@ -72,6 +109,10 @@ def risk_report(scenario, view, probability=None):
                 variance = sum((o.probability*(o.resolution_hours-mean)**2 for o in outcomes), ZERO)
                 result = {"mean_hours": mean, "variance_hours_squared": variance, "standard_deviation_hours": variance.sqrt(),
                           "mean_absolute_deviation_hours": sum((o.probability*abs(o.resolution_hours-mean) for o in outcomes), ZERO)}
+            elif view == "unresolved-outlook":
+                result = _unresolved(outcomes, at_hours, tx.deadline_hours)
+            elif view == "recovery-target":
+                result = _recovery_target(outcomes, amount, tx.send_currency)
             elif view == "deadline-states":
                 result = dict.fromkeys(("delivered", "failure_resolved", "recovery_pending", "outcome_not_yet_known"), ZERO)
                 for o in outcomes:

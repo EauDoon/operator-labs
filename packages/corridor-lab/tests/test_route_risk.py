@@ -41,6 +41,30 @@ class RiskTests(unittest.TestCase):
         self.assertEqual(self.row("recovery-cash")["received_by_deadline_send"], "10")
         self.assertIsNone(self.row("overrun")["mean_overrun_if_late_hours"])
 
+    def test_pending_excludes_completed_delivery_but_keeps_recognized_failure(self):
+        def view(time):
+            return risk_report(self.s, "unresolved-outlook", at_hours=time)["rows"][0]
+        row = view("1")
+        self.assertEqual(row["conditional_mean_remaining_hours"], "1.6")
+        self.assertEqual(row["conditional_recovery_pending"], "0.2")
+        self.assertEqual(row["conditional_delivery_by_deadline"], "0.8")
+        self.assertEqual(view("2")["unresolved_probability"], "0.2")
+        self.assertEqual(view("2")["conditional_recovery_pending"], "1")
+        self.assertEqual(view("2")["conditional_delivery_by_deadline"], "0")
+        self.assertEqual(view("5")["unresolved_probability"], "0")
+        self.assertIsNone(view("5")["conditional_mean_remaining_hours"])
+
+    def test_cash_target_uses_recovery_completion_time_and_combines_tied_outcomes(self):
+        states = self.raw["routes"][0]["outcomes"]
+        states[1]["probability"] = "0.1"
+        states.append(dict(states[1], outcome_id="second"))
+        data = parse_scenario(self.raw)
+        for amount, hours in (("0", "0"), ("10", "5"), ("10.01", None)):
+            row = risk_report(data, "recovery-target", amount=amount)["rows"][0]
+            self.assertEqual(row["maximum_expected_recovery_send"], "10")
+            self.assertEqual(row["earliest_hours"], hours)
+            self.assertEqual(row["status"], "reached" if hours else "unreachable")
+
     def test_absent_state_and_context(self):
         o = self.raw["routes"][0]["outcomes"][:1]
         o[0]["probability"] = "1"
