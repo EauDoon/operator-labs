@@ -349,6 +349,10 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--include-paths", action="store_true", help="add each scenario's relative path to the batch report")
     batch.add_argument("--baseline", help="compare by relative path against a full batch JSON report with paths")
     batch.add_argument("--retry-unresolved", action="store_true", help="only evaluate unresolved baseline paths")
+    batch.add_argument("--map-path", action="append", metavar="OLD=NEW",
+                       help="match a removed baseline path to a new relative path, repeat for more moves")
+    batch.add_argument("--require-baseline-coverage", action="store_true",
+                       help="exit 1 if the full scan loses any baseline path and evaluation otherwise succeeds")
     _add_output_options(batch, formats=FRONTIER_REPORT_FORMATS)
 
     project = commands.add_parser("project", help="manage a saved, portable local project")
@@ -948,9 +952,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if args.command == "batch":
             batch_report = _batch(args.input_dir, args.recursive, args.include_paths,
-                                  baseline=args.baseline, retry_unresolved=args.retry_unresolved)
+                                  baseline=args.baseline, retry_unresolved=args.retry_unresolved,
+                                  map_paths=args.map_path, require_baseline_coverage=args.require_baseline_coverage)
             _emit(render_report(batch_report, output_format), args.output)
             _write_evidence(args, batch_report)
+            if args.require_baseline_coverage and not batch_report["coverage"]["complete"]:
+                print("Missing baseline paths: " + ", ".join(batch_report["coverage"]["missing"]), file=sys.stderr)
+                if batch_report["status"] == "pass":
+                    return 1
             if batch_report["status"] == "pass":
                 return 0
             _emit_unresolved_batch_errors(batch_report)

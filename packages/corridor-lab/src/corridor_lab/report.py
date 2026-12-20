@@ -369,6 +369,13 @@ def render_markdown(report: dict[str, object]) -> str:
             if include_errors:
                 values.append(_batch_item_error(item))
             lines.append("| " + " | ".join(_cell(value) for value in values) + " |")
+        if "path_map" in report:
+            lines.extend(["", "## Matched paths", ""])
+            for old, new in report["path_map"].items():
+                lines.append(f"- {_cell(old)} → {_cell(new)}")
+        if "coverage" in report:
+            state = "complete" if report["coverage"]["complete"] else "incomplete"
+            lines.extend(["", f"Baseline coverage: {state}"])
         if "changes" in report:
             lines.extend(["", "## Changes since baseline", ""])
             for group, names in report["changes"].items():
