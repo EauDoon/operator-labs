@@ -1191,7 +1191,19 @@ Report output paths cannot replace a scenario, baseline, or route input, includi
 ### Distribution diagnostics
 
 Run `corridorlab COMMAND examples/fictional-corridor/embedded-scenario.json`.
-All ten reports support JSON, CSV, Markdown and optional evidence files.
+All twelve reports support JSON, CSV, Markdown and optional evidence files.
+
+Use `unresolved-outlook --at-hours 2` to condition on transfers still unresolved
+at hour two. Completed deliveries and recoveries at that instant have left
+the group. A recognized failure awaiting recovery remains in it. Read the
+conditional probabilities and average remaining hours alongside the unresolved
+mass. When that mass is zero all conditional measures are null.
+
+Use `recovery-target --amount 10` to find when cumulative expected recovery
+reaches 10 units of sender currency. Each failure contributes its recovery
+amount times its probability at recovery completion. A zero target is met
+at hour zero. A target above the total is unreachable. This expected value
+does not guarantee cash for any individual transfer.
 
 | Command | Question answered |
 | --- | --- |
@@ -1201,6 +1213,8 @@ All ten reports support JSON, CSV, Markdown and optional evidence files.
 | `loss-tail` | What is the average unreturned principal in the worst probability mass? |
 | `delay-tail` | How long do the slowest final resolutions average? |
 | `resolution-spread` | How variable is resolution time across all states? |
+| `unresolved-outlook` | How long might unresolved transfers still take and what share deliver by the original deadline? |
+| `recovery-target` | When does expected recovery cash first reach the requested amount? |
 | `deadline-states` | How much probability is delivered, resolved in failure, in recovery, or unknown at cutoff? |
 | `overrun` | How much delay beyond cutoff comes from success versus failure? |
 | `recovery-cash` | How much expected sender-currency recovery arrives by cutoff versus afterward? |

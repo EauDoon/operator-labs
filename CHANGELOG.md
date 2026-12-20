@@ -73,6 +73,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Added
 
+- Corridor Lab can calculate remaining wait and timely delivery for unresolved transfers, and find the first time expected recovery cash reaches a target.
+
 - Corridor Lab scenario diffs can pair renamed routes and check adverse metric changes against explicit limits.
 
 - Corridor Lab target search can use each route’s original transaction as a constraint threshold and check whether multiple routes share any feasible tested value.
