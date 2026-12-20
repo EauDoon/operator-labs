@@ -178,21 +178,62 @@ def compare_routes(
     return report
 
 
+def _dominates(left: RouteEvaluation, right: RouteEvaluation) -> bool:
+    return (
+        left.expected_recipient_amount >= right.expected_recipient_amount
+        and left.expected_sender_cost <= right.expected_sender_cost
+        and (
+            left.expected_recipient_amount > right.expected_recipient_amount
+            or left.expected_sender_cost < right.expected_sender_cost
+        )
+    )
+
+
+def pareto_analysis(
+    evaluations: Iterable[RouteEvaluation], objective: Objective | None = None, *, explain: bool = False
+) -> dict[str, object]:
+    """Apply optional constraints before selecting and explaining the frontier."""
+    ordered = sorted(evaluations, key=lambda item: item.route.route_id)
+    result: dict[str, object] = {}
+    if objective is not None:
+        eligible, excluded = [], []
+        for item in ordered:
+            passes, failures = _guardrail_status(item, objective)
+            if passes:
+                eligible.append(item)
+            else:
+                excluded.append({"route_id": item.route.route_id, "failed_guardrails": failures})
+        result.update(objective=_declared_objective(objective), excluded=excluded)
+        ordered = eligible
+    frontier = pareto_frontier(ordered)
+    result["frontier"] = frontier
+    if explain:
+        ids = {row["route_id"] for row in frontier}
+        kept = [item for item in ordered if item.route.route_id in ids]
+        with local_decimal_context():
+            result["dominated"] = [
+                {
+                    "route_id": item.route.route_id,
+                    "by": [
+                        {
+                            "route_id": other.route.route_id,
+                            "sender_saving": decimal_text(item.expected_sender_cost - other.expected_sender_cost),
+                            "recipient_gain": decimal_text(other.expected_recipient_amount - item.expected_recipient_amount),
+                        }
+                        for other in kept if _dominates(other, item)
+                    ],
+                }
+                for item in ordered if item.route.route_id not in ids
+            ]
+    return result
+
+
 def pareto_frontier(evaluations: Iterable[RouteEvaluation]) -> list[dict[str, str]]:
     """Return non-dominated routes for explicit recipient and sender-cost metrics."""
     ordered = sorted(evaluations, key=lambda item: item.route.route_id)
     frontier: list[RouteEvaluation] = []
     for candidate in ordered:
-        dominated = any(
-            other.expected_recipient_amount >= candidate.expected_recipient_amount
-            and other.expected_sender_cost <= candidate.expected_sender_cost
-            and (
-                other.expected_recipient_amount > candidate.expected_recipient_amount
-                or other.expected_sender_cost < candidate.expected_sender_cost
-            )
-            for other in ordered
-            if other is not candidate
-        )
+        dominated = any(_dominates(other, candidate) for other in ordered)
         if not dominated:
             frontier.append(candidate)
     return [

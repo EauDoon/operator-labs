@@ -72,6 +72,23 @@ or from `CORRIDOR_LAB_FORMAT`; otherwise JSON is the default. An explicit
 `--format` always wins. `CORRIDOR_LAB_FORMAT` only sets a report default:
 `project` subcommands that print no report ignore it.
 
+## Review a Pareto shortlist
+
+```text
+corridorlab pareto examples/fictional-corridor/embedded-scenario.json --eligible-only --explain-dominance --format markdown
+```
+
+Use `--eligible-only` to apply the scenario objective's guardrails before
+comparing amounts. This can reveal an eligible option otherwise hidden by
+a late route. The report lists failed guardrails separately. An empty
+eligible set yields an empty frontier. A missing objective gives exit 2.
+
+Use `--explain-dominance` with or without filtering. For each dominated
+route the report shows every frontier alternative that is at least as good
+on both measures and strictly better on one. Sender savings and recipient
+gains use their respective currencies before display rounding. Exact ties
+remain on the frontier. Both options are off by default.
+
 ## Weighted policy studies
 
 A study models one fictional transaction and a population of cases with declared
