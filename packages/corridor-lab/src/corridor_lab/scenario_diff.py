@@ -19,8 +19,31 @@ def _limits(specs: list[str]) -> dict[str, Decimal]:
     return limits
 
 
+def _transitions(left, right, pairs):
+    def failures(report):
+        if "ranking" not in report:
+            return None
+        return {row["route_id"]: row["failed_guardrails"] for row in report["ranking"]["guardrail_rejections"]}
+
+    old, new = failures(left), failures(right)
+    result = []
+    for current, previous in sorted(pairs.items()):
+        before = None if old is None else old.get(previous, [])
+        after = None if new is None else new.get(current, [])
+        if before is None or after is None:
+            status = "unknown"
+        elif before:
+            status = "ineligible" if after else "gained"
+        else:
+            status = "lost" if after else "eligible"
+        result.append({"baseline_route_id": previous, "route_id": current, "transition": status,
+                       "baseline_failures": before, "candidate_failures": after})
+    return result
+
+
 def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[str] | None = None,
-                   max_regression: list[str] | None = None) -> dict[str, object]:
+                   max_regression: list[str] | None = None, require_same_transaction: bool = False,
+                   guardrail_transitions: bool = False) -> dict[str, object]:
     for field in ("send_currency", "receive_currency", "send_precision", "receive_precision", "rounding"):
         if getattr(baseline.transaction, field) != getattr(candidate.transaction, field):
             raise InputError("scenario diff requires matching currencies, precisions, and rounding")
@@ -56,6 +79,14 @@ def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[s
                     row.update(max_regression=decimal_text(limits[metric]), within_limit=adverse <= limits[metric])
                 rows.append(row)
     extra = {}
+    if require_same_transaction:
+        changed = {
+            key: {"baseline": old, "candidate": right["transaction"][key]}
+            for key, old in left["transaction"].items() if old != right["transaction"][key]
+        }
+        extra.update(transaction_changes=changed, transaction_gate_passed=not changed)
+    if guardrail_transitions:
+        extra["guardrail_transitions"] = _transitions(left, right, pairs)
     if route_map:
         extra["mapped_routes"] = {old: new for new, old in sorted(pairs.items()) if new != old}
     if limits:

@@ -89,6 +89,20 @@ on both measures and strictly better on one. Sender savings and recipient
 gains use their respective currencies before display rounding. Exact ties
 remain on the frontier. Both options are off by default.
 
+## Review the assumptions behind a difference
+
+Add `--require-same-transaction` to `diff` to check the amount, deadline and
+volume separately from metric regression limits. A changed input gives exit
+1 with the report intact even if all deltas are zero. Equivalent decimal
+spellings pass. Currency, precision and rounding mismatches still give exit 2.
+
+Use `--guardrail-transitions` to compare eligibility under each scenario's
+own objective, including renamed routes paired with `--map-route OLD=NEW`.
+Matched routes show gained, lost, eligible, ineligible or unknown. Unknown
+means an objective was absent. Added and removed routes remain unpaired.
+This option only reports differences. Both options work in JSON, Markdown
+and CSV.
+
 ## Weighted policy studies
 
 A study models one fictional transaction and a population of cases with declared

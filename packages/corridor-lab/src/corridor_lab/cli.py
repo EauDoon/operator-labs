@@ -292,6 +292,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     diff = commands.add_parser("diff", help="compare two fictional scenario evaluations")
     _add_scenario_argument(diff)
+    diff.add_argument("--require-same-transaction", action="store_true", help="fail on changed transaction inputs")
+    diff.add_argument("--guardrail-transitions", action="store_true", help="show matched route eligibility changes")
     diff.add_argument("--baseline", required=True, help="baseline fictional scenario JSON")
     diff.add_argument("--map-route", action="append", metavar="OLD=NEW",
                       help="pair a removed route with its renamed counterpart, once per route")
@@ -1020,7 +1022,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                                    shared_routes=args.shared_route)
         elif args.command == "diff":
             report = diff_scenarios(load_scenario(_require_cli_text(args.baseline, "--baseline")), scenario,
-                                    route_map=args.map_route, max_regression=args.max_regression)
+                                    route_map=args.map_route, max_regression=args.max_regression,
+                                    require_same_transaction=args.require_same_transaction,
+                                    guardrail_transitions=args.guardrail_transitions)
         elif args.command == "evaluate":
             report = evaluate_scenario(scenario)
         elif args.command == "compare":
@@ -1059,7 +1063,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise InputError(f"unsupported command: {args.command}")
         _emit(render_report(report, output_format), args.output)
         _write_evidence(args, report)
-        return int(report.get("shared_gate_passed") is False or report.get("regression_gate_passed") is False)
+        return int(report.get("shared_gate_passed") is False or report.get("regression_gate_passed") is False
+                   or report.get("transaction_gate_passed") is False)
     except (InputError, OSError, ValueError, DecimalException) as exc:
         _write_error(_failure_text(exc))
         return 2
