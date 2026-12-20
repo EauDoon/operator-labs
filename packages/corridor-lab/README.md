@@ -1180,6 +1180,16 @@ Replace alpha and bravo with route IDs from the scenario. Each shared row identi
 
 `corridorlab robustness-review a.json b.json ... --constraint "..."` reviews constraint satisfaction across two or more supplied scenarios. Routes are reported per scenario with observed values, and each route's first failing scenario is named. Summary rows give the evaluated and supplied scenario counts. A failure stays false even when coverage is partial; without a failure, partial coverage is unknown (JSON null), not a pass. Scenarios must share currencies, precisions, and rounding. Scenarios are declared cases, not forecasts, and no completeness claim is implied. Both commands support all tabular formats and protected `--output` paths. In the desktop Investigate tab, **Target Search** covers declared candidates and **Robustness Across Project Scenarios** uses the project's base scenario and derived variants as the declared case set.
 
+If a different fallback may serve each scenario, use `--min-passing-routes 2` to require two distinct routes per scenario.
+Each route must pass every declared constraint to count once. The `passing_routes` rows list their IDs, the count and any shortfall.
+An empty scenario counts as zero. A shortfall exits 1. This gate accepts 1 through 64 and works alongside `--require-route`.
+Each scenario summary uses one row of the report budget.
+
+To see how close each route came to its limits, add `--worst-margin`. Positive margins are spare capacity,
+zero meets the bound exactly and negative values are misses. For an upper limit the margin is limit minus observed.
+For a floor it is observed minus limit. Each constraint uses its own units. All ties for the smallest margin
+are marked for that route and constraint. Check evaluated and supplied counts because missing routes have no margin.
+
 For an automated route decision, add `--require-route ROUTE_ID` once per required route. Exit 0 means every named route met all constraints in all supplied scenarios. A failing or partially covered route exits 1 and the command still writes the full report. In saved reports, the summary row for each required route records its result as `pass`, `fail`, or `incomplete`. A route absent from any scenario has a `first_missing_scenario` in its summary, even if the same route also failed a constraint elsewhere. JSON reports and their evidence bundles also record the overall `route_gate_passed` decision. An unknown or repeated route ID exits 2 before writing output.
 
 ## Start outside a checkout

@@ -178,6 +178,25 @@ class RobustnessTests(unittest.TestCase):
         self.assertEqual(first[0]["scenario"], "tight")
         self.assertFalse(first[0]["satisfied"])
 
+    def test_worst_margins_keep_ties_and_distinguish_bounds_and_missing_routes(self):
+        a = scenario(routes=[route("shared"), route("partial")])
+        b = scenario(routes=[route("shared")])
+        b["transaction"]["deadline_hours"] = "1"
+        good, late = parse_scenario(a), parse_scenario(b)
+        constraints = ["probability_by_deadline_at_least=0.8", "probability_by_deadline_at_least=0.7",
+                       "expected_sender_cost_at_most=100"]
+        report = robustness_review([good, late, late], ["a", "b", "c"], constraints, worst_margin=True)
+        detail = [r for r in report["rows"] if "margin" in r]
+        shared = [r for r in detail if r["route_id"] == "shared" and r["unit"] == "probability"]
+        self.assertEqual([(r["scenario"], r["margin"]) for r in shared if r["worst_margin"]],
+                         [("b", "-0.8"), ("b", "-0.7"), ("c", "-0.8"), ("c", "-0.7")])
+        self.assertEqual(shared[0]["margin"], "0")
+        for row in detail:
+            if row["route_id"] == "partial":
+                self.assertEqual((row["evaluated_scenarios"], row["supplied_scenarios"]), (1, 3))
+            if row["constraint"] == "expected_sender_cost_at_most":
+                self.assertEqual(Decimal(row["margin"]), Decimal("100") - Decimal(row["observed"]))
+
     def test_robust_scenario_reports_no_failure(self):
         base = scenario(routes=[route("fictional-route-one")])
         variant = scenario(routes=[route("fictional-route-one")])
@@ -220,6 +239,26 @@ class RobustnessBudgetTests(unittest.TestCase):
 
 
 class TargetingCliTests(unittest.TestCase):
+    def test_minimum_counts_routes_once_within_each_scenario(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths = [root / f"{name}.json" for name in ("red", "blue", "none")]
+            for name, path in zip(("red", "blue", None), paths, strict=True):
+                path.write_text(json.dumps(scenario([route(name)] if name else [])), encoding="utf-8")
+            args = ["robustness-review", str(paths[0]), str(paths[1])]
+            checks = ["--constraint", "probability_by_deadline_at_least=0.8",
+                      "--constraint", "expected_sender_cost_at_most=100", "--format", "json"]
+            with redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()):
+                self.assertEqual(cli_main([*args, *checks, "--min-passing-routes", "1"]), 0)
+            report = json.loads(output.getvalue())
+            self.assertTrue(report["coverage_gate_passed"])
+            self.assertEqual([r["passing_routes"] for r in report["rows"] if "shortfall" in r], ["red", "blue"])
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                self.assertEqual(cli_main([*args, *checks, "--min-passing-routes", "2"]), 1)
+                self.assertEqual(cli_main([*args, *checks, "--min-passing-routes", "1", "--require-route", "red"]), 1)
+                self.assertEqual(cli_main([*args, str(paths[2]), *checks, "--min-passing-routes", "1"]), 1)
+                self.assertEqual(cli_main([*args, *checks, "--min-passing-routes", "0"]), 2)
+
     def test_saved_robustness_decision_and_evidence_identify_required_routes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
