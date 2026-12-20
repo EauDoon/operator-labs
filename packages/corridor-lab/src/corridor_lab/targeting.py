@@ -112,8 +112,40 @@ def _route_limits(scenario: Scenario, route: Route, limits: list[dict[str, Any]]
     return resolved
 
 
+def _guardrail_limits(scenario: Scenario) -> list[dict[str, Any]]:
+    objective = scenario.objective
+    limits = []
+    if objective is not None:
+        for key, name in (("minimum_probability_by_deadline", "probability_by_deadline_at_least"),
+                          ("maximum_tail_hours", "tail_completion_time_hours_at_most")):
+            value = getattr(objective, key)
+            if value is not None:
+                constraint = parse_constraint(f"{name}={decimal_text(value)}")
+                limits.append(dict(constraint, name=f"guardrail_{key}"))
+    if not limits:
+        raise InputError("--respect-guardrails requires a scenario objective with guardrails")
+    return limits
+
+
+def _nearest_rows(parameter: str, current: Decimal, route_id: str,
+                  candidates: list[Decimal]) -> list[dict[str, Any]]:
+    """Return every closest feasible value with its exact signed adjustment."""
+    if not candidates:
+        return []
+    changes = [(value, _margin(value, {"threshold": current, "op": "at_least"}))
+               for value in sorted(candidates)]
+    distance = min(delta.copy_abs() for _, delta in changes)
+    return [{
+        "parameter": parameter, "value": decimal_text(value), "route_id": route_id,
+        "constraint": "nearest_tested_feasible_value", "observed": decimal_text(delta),
+        "threshold": decimal_text(current), "satisfied": True, "status": "nearest",
+        "status_detail": "signed change from current input", "unit": parameter,
+    } for value, delta in changes if delta.copy_abs() == distance]
+
+
 def target_search(scenario: Scenario, parameter: str, values: list[Decimal], constraints: list[str], *,
-                  shared_routes: list[str] | None = None) -> dict[str, Any]:
+                  shared_routes: list[str] | None = None, respect_guardrails: bool = False,
+                  nearest_current: bool = False) -> dict[str, Any]:
     """Evaluate every declared candidate against every declared constraint.
 
     One row per (candidate, route, constraint). The summary marks the smallest
@@ -130,6 +162,8 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
     if len(candidate_values) != len(set(candidate_values)):
         raise InputError("target search candidate values must be distinct")
     parsed_constraints = _scenario_units(scenario, constraints, allow_baseline=True)
+    if respect_guardrails:
+        parsed_constraints.extend(_guardrail_limits(scenario))
     routes = sorted(scenario.routes, key=lambda item: item.route_id)
     if not routes:
         raise InputError("target search requires embedded routes")
@@ -220,6 +254,15 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
                 "status_detail": "failed or invalid on " + ", ".join(blocked) if blocked else "all selected routes pass",
             })
         shared = {"shared_routes": selected, "shared_values": matches, "shared_gate_passed": bool(matches)}
+    if nearest_current:
+        current = getattr(scenario.transaction, parameter)
+        for route_id, feasible in feasible_by_route.items():
+            rows.extend(_nearest_rows(parameter, current, route_id, feasible))
+        if shared_routes:
+            rows.extend(_nearest_rows(parameter, current, ", ".join(shared["shared_routes"]),
+                                      [Decimal(value) for value in shared["shared_values"]]))
+        if len(rows) > MAX_SENSITIVITY_ROWS:
+            raise InputError("nearest adjustments exceed the row budget; reduce candidates, routes, or constraints")
     return {**shared, "report_version": "corridor-lab.analysis/v1", "analysis": "target-search",
             "scenario_id": scenario.scenario_id, "fictional": True,
             "columns": ["parameter", "value", "route_id", "constraint", "observed", "threshold", "satisfied", "status", "status_detail", "unit"],

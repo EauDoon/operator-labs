@@ -278,6 +278,10 @@ def build_parser() -> argparse.ArgumentParser:
                              "probability_by_deadline_at_least, tail_completion_time_hours_at_most")
     target.add_argument("--shared-route", action="append", metavar="ROUTE_ID",
                         help="repeat for two or more routes that must accept the same tested value")
+    target.add_argument("--respect-guardrails", action="store_true",
+                        help="also require the scenario's probability and tail guardrails")
+    target.add_argument("--nearest-current", action="store_true",
+                        help="show every smallest feasible change from the current transaction")
     _add_output_options(target)
     robustness = commands.add_parser("robustness-review", help="review constraint satisfaction across declared scenarios")
     robustness.add_argument("scenario", nargs="+", help="one or more fictional scenario JSON files")
@@ -1019,7 +1023,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = break_even_check(scenario)
         elif args.command == "target-search":
             report = target_search(scenario, args.parameter, _parse_values(args.values), list(args.constraint),
-                                   shared_routes=args.shared_route)
+                                   shared_routes=args.shared_route, respect_guardrails=args.respect_guardrails,
+                                   nearest_current=args.nearest_current)
         elif args.command == "diff":
             report = diff_scenarios(load_scenario(_require_cli_text(args.baseline, "--baseline")), scenario,
                                     route_map=args.map_route, max_regression=args.max_regression,
