@@ -10,12 +10,14 @@ not forecasts.
 from __future__ import annotations
 
 import re
-from decimal import Decimal, DecimalException
+from decimal import Decimal, DecimalException, localcontext
 from typing import Any
 
 from .canonical import (
+    MAX_ROUTES,
     MAX_SENSITIVITY_ROWS,
     InputError,
+    require_integer,
     decimal_text,
     require_decimal,
 )
@@ -225,7 +227,18 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
             "scope": "Exhaustive evaluation of the explicitly declared candidate set only. The smallest tested feasible value is not a mathematical optimum; invalid candidates are reported, not hidden."}
 
 
-def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], constraints: list[str]) -> dict[str, Any]:
+def _margin(observed: Decimal, constraint: dict[str, Any]) -> Decimal:
+    """Return signed headroom in the constraint's unit, including fractional costs."""
+    threshold = constraint["threshold"]
+    with localcontext() as ctx:
+        ctx.prec = max(observed.adjusted(), threshold.adjusted()) - min(
+            observed.as_tuple().exponent, threshold.as_tuple().exponent
+        ) + 2
+        return threshold - observed if constraint["op"] == "at_most" else observed - threshold
+
+
+def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], constraints: list[str], *,
+                      min_passing_routes: int | None = None, worst_margin: bool = False) -> dict[str, Any]:
     """Which declared routes satisfy the constraints across every supplied scenario.
 
     Scenarios are declared cases. For each route the first failing scenario is
@@ -245,17 +258,23 @@ def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], con
     parsed_constraints = _scenario_units(first, constraints)
     route_ids = {route.route_id for scenario in scenarios for route in scenario.routes}
     row_count = sum(len(scenario.routes) for scenario in scenarios) * len(parsed_constraints) + len(route_ids)
+    if min_passing_routes is not None:
+        min_passing_routes = require_integer(min_passing_routes, "minimum passing routes", minimum=1, maximum=MAX_ROUTES)
+        row_count += len(scenarios)
     if row_count > MAX_SENSITIVITY_ROWS:
         raise InputError("robustness review exceeds the row budget; reduce scenarios, routes, or constraints")
     rows: list[dict[str, Any]] = []
     first_failure: dict[str, str] = {}
     first_missing: dict[str, str] = {}
     evaluated_count = dict.fromkeys(route_ids, 0)
+    margins: dict[tuple[str, int], list[tuple[Decimal, dict[str, Any]]]] = {}
+    coverage_passed = True
     # Derived variants keep the base scenario id. The caller label is the
     # only name that distinguishes those cases; unique ids stay as ids.
     ids_collide = len({scenario.scenario_id for scenario in scenarios}) != len(scenarios)
     for label, scenario in zip(scenario_labels, scenarios, strict=True):
         scenario_name = label if ids_collide else scenario.scenario_id
+        passing: list[str] = []
         for absent in route_ids.difference(route.route_id for route in scenario.routes):
             first_missing.setdefault(absent, scenario_name)
         routes = sorted(scenario.routes, key=lambda item: item.route_id)
@@ -263,7 +282,7 @@ def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], con
             evaluated_count[route.route_id] += 1
             evaluation = evaluate_route(route, scenario.transaction).as_dict()
             all_pass = True
-            for constraint in parsed_constraints:
+            for position, constraint in enumerate(parsed_constraints):
                 observed = _observed_value(evaluation, constraint["metric"])
                 passed = _satisfied(constraint, observed)
                 all_pass = all_pass and passed
@@ -276,8 +295,26 @@ def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], con
                     "satisfied": passed,
                     "unit": constraint["unit"],
                 })
-            if not all_pass and route.route_id not in first_failure:
+                if worst_margin:
+                    # Repeated metrics can have different limits. Keep each declaration separate.
+                    margins.setdefault((route.route_id, position), []).append((_margin(observed, constraint), rows[-1]))
+            if all_pass:
+                passing.append(route.route_id)
+            elif route.route_id not in first_failure:
                 first_failure[route.route_id] = scenario_name
+        if min_passing_routes is not None:
+            shortfall = max(0, min_passing_routes - len(passing))
+            coverage_passed = coverage_passed and shortfall == 0
+            rows.append({
+                "scenario": scenario_name, "route_id": None, "constraint": "passing_routes",
+                "observed": str(len(passing)), "threshold": str(min_passing_routes), "unit": "routes",
+                "satisfied": shortfall == 0, "passing_routes": ", ".join(passing), "shortfall": shortfall,
+            })
+    for observations in margins.values():
+        worst = min(value for value, _ in observations)
+        for value, row in observations:
+            row.update(margin=decimal_text(value), worst_margin=value == worst,
+                       evaluated_scenarios=len(observations), supplied_scenarios=len(scenarios))
     for route_id in sorted(route_ids):
         complete = evaluated_count[route_id] == len(scenarios)
         rows.append({
@@ -295,7 +332,12 @@ def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], con
                "evaluated_scenarios", "supplied_scenarios"]
     if first_missing:
         columns.append("first_missing_scenario")
+    if worst_margin:
+        columns.extend(["margin", "worst_margin"])
+    if min_passing_routes is not None:
+        columns.extend(["passing_routes", "shortfall"])
     return {"report_version": "corridor-lab.analysis/v1", "analysis": "robustness-review",
+            **({"coverage_gate_passed": coverage_passed} if min_passing_routes is not None else {}),
             "scenario_id": first.scenario_id, "fictional": True,
             "columns": columns,
             "rows": rows,
