@@ -46,13 +46,24 @@ def render_csv(report: dict[str, object]) -> str:
         fields = ["route_id", "metric", "baseline", "candidate", "delta"]
         if "mapped_routes" in report:
             fields.insert(0, "baseline_route_id")
+        rows = list(report["rows"])
         if "regression_gate_passed" in report:
             fields.extend(["max_regression", "within_limit", "regression_gate_passed"])
-            rows = [dict(row, regression_gate_passed=report["regression_gate_passed"]) for row in report["rows"]]
+            rows = [dict(row, regression_gate_passed=report["regression_gate_passed"]) for row in rows]
             rows.extend({"route_id": old, "metric": "removed_route", "regression_gate_passed": False}
                         for old in report["removed_routes"])
-            return _csv_text(rows, fields)
-        return _csv_text(report["rows"], fields)
+        if "transaction_changes" in report:
+            fields.append("transaction_gate_passed")
+            rows.extend({"metric": name, **values} for name, values in report["transaction_changes"].items())
+            rows = [dict(row, transaction_gate_passed=report["transaction_gate_passed"]) for row in rows]
+        if "guardrail_transitions" in report:
+            fields.extend(["transition", "baseline_failures", "candidate_failures"])
+            for item in report["guardrail_transitions"]:
+                row = dict(item, metric="guardrail_transition")
+                for key in ("baseline_failures", "candidate_failures"):
+                    row[key] = "unknown" if row[key] is None else ", ".join(row[key])
+                rows.append(row)
+        return _csv_text(rows, fields)
     if report.get("report_version") == "corridor-lab.pareto/v1":
         frontier = report.get("frontier")
         if not isinstance(frontier, list):
@@ -315,6 +326,18 @@ def render_markdown(report: dict[str, object]) -> str:
             labels.extend(["Max regression", "Within limit"])
             align.extend(["---:", "---"])
             lines.append("Regression gate: " + ("pass" if report["regression_gate_passed"] else "fail"))
+        if "transaction_changes" in report:
+            lines.append("Transaction gate " + ("passed" if report["transaction_gate_passed"] else "failed"))
+            for name, values in report["transaction_changes"].items():
+                lines.append(f"- {_cell(name)} changed from {_cell(values['baseline'])} to {_cell(values['candidate'])}")
+        if "guardrail_transitions" in report:
+            lines.extend(["", "### Guardrail transitions", ""])
+            for item in report["guardrail_transitions"]:
+                lines.append(f"- {_cell(item['baseline_route_id'])} to {_cell(item['route_id'])} ({item['transition']})")
+                for key in ("baseline_failures", "candidate_failures"):
+                    if item[key]:
+                        lines.append(f"  - {key} {' '.join(item[key])}")
+            lines.append("")
         lines.extend(["Deltas are candidate minus baseline, in the declared metric units. Changes may combine multiple assumptions.",
                       "", "| " + " | ".join(labels) + " |", "| " + " | ".join(align) + " |"])
         for row in report["rows"]:
