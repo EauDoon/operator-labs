@@ -73,6 +73,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Added
 
+- Corridor Lab scenario diffs can pair renamed routes and check adverse metric changes against explicit limits.
+
 - Corridor Lab target search can use each route’s original transaction as a constraint threshold and check whether multiple routes share any feasible tested value.
 
 - Corridor Lab can compare a portfolio against a prior batch by path and retry just the scenarios that were unresolved.

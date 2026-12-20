@@ -285,6 +285,10 @@ def build_parser() -> argparse.ArgumentParser:
     diff = commands.add_parser("diff", help="compare two fictional scenario evaluations")
     _add_scenario_argument(diff)
     diff.add_argument("--baseline", required=True, help="baseline fictional scenario JSON")
+    diff.add_argument("--map-route", action="append", metavar="OLD=NEW",
+                      help="pair a removed route with its renamed counterpart, once per route")
+    diff.add_argument("--max-regression", action="append", metavar="METRIC=LIMIT",
+                      help="allow this much worsening in a metric's own units, once per metric")
     _add_output_options(diff)
     evaluate = commands.add_parser("evaluate", help="evaluate routes embedded in a scenario")
     _add_scenario_argument(evaluate)
@@ -992,7 +996,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = target_search(scenario, args.parameter, _parse_values(args.values), list(args.constraint),
                                    shared_routes=args.shared_route)
         elif args.command == "diff":
-            report = diff_scenarios(load_scenario(_require_cli_text(args.baseline, "--baseline")), scenario)
+            report = diff_scenarios(load_scenario(_require_cli_text(args.baseline, "--baseline")), scenario,
+                                    route_map=args.map_route, max_regression=args.max_regression)
         elif args.command == "evaluate":
             report = evaluate_scenario(scenario)
         elif args.command == "compare":
@@ -1026,7 +1031,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise InputError(f"unsupported command: {args.command}")
         _emit(render_report(report, output_format), args.output)
         _write_evidence(args, report)
-        return int(report.get("shared_gate_passed") is False)
+        return int(report.get("shared_gate_passed") is False or report.get("regression_gate_passed") is False)
     except (InputError, OSError, ValueError, DecimalException) as exc:
         _write_error(_failure_text(exc))
         return 2

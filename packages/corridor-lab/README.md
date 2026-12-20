@@ -1095,7 +1095,18 @@ shortfall. It requires an explicit objective and never infers missing guardrails
 
 `corridorlab transaction-sweep scenario.json --parameter deadline_hours --values 1,2,8 --format markdown` varies `send_amount`, `deadline_hours`, or `volume_per_period` against embedded routes. Values use the same strict transaction validator and bounded row budget as other analyses. All route assumptions, including fixed recovery amounts, remain unchanged. Invalid combinations return exit 2. Each row also reports `guardrails_pass` and `failed_guardrails` for the declared objective, recalculated at that candidate value. With no objective both are null (unknown), not a pass. Guardrail results do not rank or recommend a route.
 
-`corridorlab diff candidate.json --baseline baseline.json --format markdown` compares matching route IDs and lists added or removed routes. Deltas are candidate minus baseline. Currencies, precisions, and rounding must match. This is a descriptive comparison of all changed assumptions, with no inferred causal attribution or route recommendation. CSV contains matched-route metric deltas; JSON and Markdown also list route membership changes.
+`corridorlab diff candidate.json --baseline baseline.json --format markdown` compares matching route IDs and lists added or removed routes. Deltas are candidate minus baseline. Currencies, precisions, and rounding must match. This is a descriptive comparison of all changed assumptions, with no inferred causal attribution or route recommendation. By default, CSV contains matched-route metric deltas. JSON and Markdown also list route membership changes.
+
+If a route kept its meaning but changed its ID, pair it explicitly. Use each removed and added ID once.
+
+```sh
+corridorlab diff candidate.json --baseline baseline.json --map-route prior=next \
+  --max-regression expected_sender_cost=1.25 --max-regression probability_by_deadline=0.05
+```
+
+The report retains both IDs. Each limit applies to every paired or unchanged route. Cost and tail hours may rise by at most the specified amount. Recipient amount and deadline probability may fall by at most that amount. Use `expected_sender_cost`, `tail_completion_time_hours`, `expected_recipient_amount` or `probability_by_deadline`. A probability limit of 0.05 permits a drop of five percentage points.
+
+With a limit, the command writes the report and requested evidence, then exits 1 for an excessive regression, unmatched removal or empty comparison. The CSV also includes removed routes and the overall decision. New routes without a baseline remain outside the gate. Invalid mappings or limits exit 2 before writing.
 
 Stress grids now evaluate declared objective guardrails at every cell. JSON and CSV expose pass/failure details; Markdown summarizes passing cells per route. These counts apply only to sampled assumptions and are not probabilities or implicit rankings. Scenarios without objectives retain unranked metric-only grids.
 
