@@ -1,4 +1,5 @@
 """Compare deterministic metric changes between two fictional scenarios."""
+from dataclasses import replace
 from decimal import Decimal
 
 from .canonical import InputError, decimal_text, local_decimal_context, require_decimal
@@ -43,7 +44,7 @@ def _transitions(left, right, pairs):
 
 def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[str] | None = None,
                    max_regression: list[str] | None = None, require_same_transaction: bool = False,
-                   guardrail_transitions: bool = False) -> dict[str, object]:
+                   guardrail_transitions: bool = False, baseline_guardrails: bool = False) -> dict[str, object]:
     for field in ("send_currency", "receive_currency", "send_precision", "receive_precision", "rounding"):
         if getattr(baseline.transaction, field) != getattr(candidate.transaction, field):
             raise InputError("scenario diff requires matching currencies, precisions, and rounding")
@@ -85,8 +86,17 @@ def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[s
             for key, old in left["transaction"].items() if old != right["transaction"][key]
         }
         extra.update(transaction_changes=changed, transaction_gate_passed=not changed)
-    if guardrail_transitions:
-        extra["guardrail_transitions"] = _transitions(left, right, pairs)
+    if guardrail_transitions or baseline_guardrails:
+        transitions = _transitions(left, right, pairs)
+        extra["guardrail_transitions"] = transitions
+        if baseline_guardrails:
+            if baseline.objective is None:
+                raise InputError("--baseline-guardrails requires a baseline objective")
+            extra["baseline_guardrails"] = left["objective"]["guardrails"]
+            fixed = evaluate_scenario(replace(candidate, objective=baseline.objective))
+            for item, reference in zip(transitions, _transitions(left, fixed, pairs), strict=True):
+                item.update(under_baseline=reference["transition"],
+                            failures_under_baseline=reference["candidate_failures"])
     if route_map:
         extra["mapped_routes"] = {old: new for new, old in sorted(pairs.items()) if new != old}
     if limits:
