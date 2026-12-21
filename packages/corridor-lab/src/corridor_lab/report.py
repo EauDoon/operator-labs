@@ -311,7 +311,17 @@ def render_markdown(report: dict[str, object]) -> str:
                       "| " + " | ".join(_cell(column) for column in columns) + " |",
                       "| " + " | ".join("---" for _ in columns) + " |"])
         for row in report["rows"]:
-            lines.append("| " + " | ".join(_cell(row.get(column, "")) for column in columns) + " |")
+            cells = []
+            for column in columns:
+                value = row.get(column, "")
+                if column == "failed_guardrails" and isinstance(value, list):
+                    value = ", ".join(value) or "none"
+                cells.append(_cell("unknown" if value is None and column in ("failed_guardrails", "guardrails_pass") else value))
+            lines.append("| " + " | ".join(cells) + " |")
+        if report.get("guardrail_summary"):
+            lines.extend(["", "### Passing cells per route", ""])
+            for item in report["guardrail_summary"]:
+                lines.append(f"- {_cell(item['route_id'])} passed {item['passing_cells']} of {item['total_cells']} sampled cells.")
         return "\n".join(lines) + "\n"
     if report.get("report_version") == "corridor-lab.scenario-diff/v1":
         fields = ["route_id", "metric", "baseline", "candidate", "delta"]
