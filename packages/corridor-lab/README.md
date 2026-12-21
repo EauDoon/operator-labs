@@ -107,6 +107,15 @@ means an objective was absent. Added and removed routes remain unpaired.
 This option only reports differences. Both options work in JSON, Markdown
 and CSV.
 
+Use `diff candidate.json --baseline original.json --baseline-guardrails`
+to see whether a rule change alone explains a loss of eligibility. The
+report includes the usual transitions plus `under_baseline` for each
+matched route. An unchanged probability of 0.8 passes the original 0.8
+floor even if a new 0.9 floor disqualifies the route. The second
+comparison keeps the candidate transaction and outcomes. Only the
+guardrails are held fixed. A baseline objective is required. This
+report does not change the exit conditions of regression checks.
+
 ## Weighted policy studies
 
 A study models one fictional transaction and a population of cases with declared
