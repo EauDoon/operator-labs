@@ -58,8 +58,12 @@ def render_csv(report: dict[str, object]) -> str:
             rows = [dict(row, transaction_gate_passed=report["transaction_gate_passed"]) for row in rows]
         if "guardrail_transitions" in report:
             fields.extend(["transition", "baseline_failures", "candidate_failures"])
+            if "baseline_guardrails" in report:
+                fields.extend(["under_baseline", "failures_under_baseline"])
             for item in report["guardrail_transitions"]:
                 row = dict(item, metric="guardrail_transition")
+                if "failures_under_baseline" in row:
+                    row["failures_under_baseline"] = ", ".join(row["failures_under_baseline"])
                 for key in ("baseline_failures", "candidate_failures"):
                     row[key] = "unknown" if row[key] is None else ", ".join(row[key])
                 rows.append(row)
@@ -344,8 +348,10 @@ def render_markdown(report: dict[str, object]) -> str:
             lines.extend(["", "### Guardrail transitions", ""])
             for item in report["guardrail_transitions"]:
                 lines.append(f"- {_cell(item['baseline_route_id'])} to {_cell(item['route_id'])} ({item['transition']})")
-                for key in ("baseline_failures", "candidate_failures"):
-                    if item[key]:
+                if "under_baseline" in item:
+                    lines.append(f"  - Under baseline guardrails ({item['under_baseline']})")
+                for key in ("baseline_failures", "candidate_failures", "failures_under_baseline"):
+                    if item.get(key):
                         lines.append(f"  - {key} {' '.join(item[key])}")
             lines.append("")
         lines.extend(["Deltas are candidate minus baseline, in the declared metric units. Changes may combine multiple assumptions.",
