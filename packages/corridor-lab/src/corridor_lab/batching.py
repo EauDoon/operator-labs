@@ -107,6 +107,16 @@ def _mapped_paths(mappings: list[str], previous: dict[str, dict], current: set[s
     return dict(sorted(moves.items()))
 
 
+def _same_report(old: dict, new: dict) -> bool:
+    """Compare a mapped error at its current path without changing either report."""
+    prior = old["report"]
+    if old["status"] == "unresolved" and old["path"] != new["path"]:
+        prefix = old["path"] + ": "
+        if prior["error"].startswith(prefix):
+            prior = {**prior, "error": new["path"] + ": " + prior["error"][len(prefix):]}
+    return prior == new["report"]
+
+
 def _batch_changes(previous: dict[str, dict], items: list[dict]) -> dict[str, list[str]]:
     current = {item["path"]: item for item in items}
     changes: dict[str, list[str]] = {
@@ -121,7 +131,7 @@ def _batch_changes(previous: dict[str, dict], items: list[dict]) -> dict[str, li
         elif old["status"] != new["status"]:
             group = "recovered" if new["status"] == "pass" else "regressed"
         else:
-            group = "unchanged" if old["report"] == new["report"] else "changed"
+            group = "unchanged" if _same_report(old, new) else "changed"
         changes[group].append(path)
     return changes
 

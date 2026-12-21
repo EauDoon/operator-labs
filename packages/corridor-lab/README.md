@@ -55,6 +55,8 @@ For a full comparison, add `--require-baseline-coverage` to check that every pri
 The second command compares results by path even if the item numbers moved.
 It lists added, removed, recovered and regressed paths. For matching statuses
 it compares the report content, including errors, to classify changes.
+For an explicitly mapped move, only the old path prefix of an unresolved
+diagnostic is updated for comparison. A different error still counts as a change.
 The current evaluations determine the exit status. The third command only
 evaluates the prior unresolved paths. Its status covers those paths alone.
 It counts omitted files in the current scan and refuses missing retry targets

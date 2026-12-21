@@ -41,6 +41,18 @@ class BatchContinuityTests(unittest.TestCase):
         self.assertEqual([row["path"] for row in retry["items"]], ["c.json"])
         self.assertIsNone(self.batch(*self.options, *self.move, *self.move, code=2))
 
+    def test_move_alone_does_not_change_an_unresolved_result(self):
+        before = self.prior.read_bytes()
+        flags = [*self.options, *self.move, "--require-baseline-coverage"]
+        report = self.batch(*flags, code=2)
+        self.assertEqual(report["changes"]["unchanged"], ["a.json", "c.json"])
+        self.assertFalse(report["changes"]["changed"])
+        self.assertTrue(report["coverage"]["complete"])
+        self.assertTrue(report["items"][1]["report"]["error"].startswith("c.json: "))
+        (self.folder / "c.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.batch(*flags, code=2)["changes"]["changed"], ["c.json"])
+        self.assertEqual(self.prior.read_bytes(), before)
+
     def test_coverage_and_evaluation_are_independent(self):
         flag = "--require-baseline-coverage"
         self.assertEqual(self.batch(*self.options, flag, code=2)["coverage"]["missing"], ["b.json"])
