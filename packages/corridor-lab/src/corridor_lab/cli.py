@@ -299,6 +299,8 @@ def build_parser() -> argparse.ArgumentParser:
     diff = commands.add_parser("diff", help="compare two fictional scenario evaluations")
     _add_scenario_argument(diff)
     diff.add_argument("--require-same-transaction", action="store_true", help="fail on changed transaction inputs")
+    diff.add_argument("--baseline-guardrails", action="store_true",
+                      help="also compare matched routes with baseline thresholds held fixed")
     diff.add_argument("--guardrail-transitions", action="store_true", help="show matched route eligibility changes")
     diff.add_argument("--baseline", required=True, help="baseline fictional scenario JSON")
     diff.add_argument("--map-route", action="append", metavar="OLD=NEW",
@@ -1041,7 +1043,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = diff_scenarios(load_scenario(_require_cli_text(args.baseline, "--baseline")), scenario,
                                     route_map=args.map_route, max_regression=args.max_regression,
                                     require_same_transaction=args.require_same_transaction,
-                                    guardrail_transitions=args.guardrail_transitions)
+                                    guardrail_transitions=args.guardrail_transitions,
+                                    baseline_guardrails=args.baseline_guardrails)
         elif args.command == "evaluate":
             report = evaluate_scenario(scenario)
         elif args.command == "compare":
