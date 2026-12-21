@@ -38,6 +38,28 @@ class TransactionSweepTests(unittest.TestCase):
         self.assertEqual(sweep["rows"][0]["failed_guardrails"], ["minimum_probability_by_deadline", "maximum_tail_hours"])
         self.assertEqual(sweep["rows"][1]["failed_guardrails"], ["maximum_tail_hours"])
 
+        self.assertEqual([r["failed_guardrails"] for r in grid["rows"]],
+                         [r["failed_guardrails"] for r in sweep["rows"]])
+        for fmt in ("json", "markdown", "csv"):
+            self.assertIn("maximum_tail_hours", render_report(grid, fmt))
+
+    def test_grid_counts_each_routes_passing_cells_only_with_an_objective(self):
+        slow = route("slow")
+        slow["outcomes"][0]["delay_hours"] = "3"
+        objective = {"metric": "maximize_expected_recipient_amount",
+                     "guardrails": {"minimum_probability_by_deadline": "0.8"}}
+        axes = ("deadline_hours", [Decimal(1), Decimal(2)], "volume_per_period", [Decimal(10), Decimal(20)])
+        grid = run_transaction_grid(parse_scenario(scenario([slow, route("fast")], objective)), *axes)
+        self.assertEqual(grid["guardrail_summary"], [
+            {"route_id": "fast", "passing_cells": 2, "total_cells": 4},
+            {"route_id": "slow", "passing_cells": 0, "total_cells": 4}])
+        self.assertIn("fast passed 2 of 4", render_report(grid, "markdown"))
+        self.assertEqual(grid["rows"][2]["failed_guardrails"], [])
+        unknown = run_transaction_grid(parse_scenario(scenario([slow])), *axes)
+        self.assertNotIn("guardrail_summary", unknown)
+        self.assertIsNone(unknown["rows"][0]["failed_guardrails"])
+        self.assertIn("unknown | unknown", render_report(unknown, "markdown"))
+
     def test_older_sweep_reports_still_render_with_unknown_guardrails(self):
         report = run_transaction_sweep(parse_scenario(scenario([route()])), "deadline_hours", [Decimal(2)])
         del report["rows"][0]["guardrails_pass"]

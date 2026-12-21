@@ -1103,7 +1103,10 @@ Licensed under the [MIT License](LICENSE).
 the explicit cross-product of two distinct transaction fields. It supports amount,
 deadline and volume, at most 64 values per axis and 512 route/cell rows. Every
 combination passes the existing transaction and route preconditions. Guardrail
-state is null without a declared objective. Routes and fixed recovery amounts do
+state is null without a declared objective. Check `failed_guardrails` for each
+combination in JSON, CSV or Markdown. JSON and Markdown also count passing
+cells per route when an objective is present. These counts describe only
+the requested samples. Routes and fixed recovery amounts do
 not scale implicitly when the send amount changes.
 
 `corridorlab break-even-check scenario.json --format markdown` re-evaluates

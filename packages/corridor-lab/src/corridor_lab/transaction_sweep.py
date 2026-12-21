@@ -65,16 +65,26 @@ def run_transaction_grid(scenario: Scenario, parameter_a: str, values_a: list[De
         raw.update({parameter_a: decimal_text(value_a), parameter_b: decimal_text(value_b)})
         transactions.append((value_a, value_b, _parse_transaction(raw)))
     rows = []
+    summaries = []
     for route in sorted(scenario.routes, key=lambda item: item.route_id):
+        passing = 0
         for value_a, value_b, transaction in transactions:
             evaluation = evaluate_route(route, transaction)
             metrics = evaluation.as_dict()
-            passes = _guardrail_status(evaluation, scenario.objective)[0] if scenario.objective else None
+            passes, failures = _guardrail_status(evaluation, scenario.objective) if scenario.objective else (None, None)
+            if passes:
+                passing += 1
             rows.append({"route_id": route.route_id, "parameter_a": parameter_a, "value_a": decimal_text(value_a),
                 "parameter_b": parameter_b, "value_b": decimal_text(value_b), "guardrails_pass": passes,
+                "failed_guardrails": failures,
                 "send_currency": transaction.send_currency, "receive_currency": transaction.receive_currency,
                 **{key: metrics[key] for key in ("expected_recipient_amount", "expected_sender_cost", "probability_by_deadline", "tail_completion_time_hours")}})
-    return _table(scenario, "transaction-grid", ["route_id", "parameter_a", "value_a", "parameter_b", "value_b",
+        if scenario.objective:
+            summaries.append({"route_id": route.route_id, "passing_cells": passing, "total_cells": len(transactions)})
+    report = _table(scenario, "transaction-grid", ["route_id", "parameter_a", "value_a", "parameter_b", "value_b",
         "send_currency", "receive_currency", "expected_recipient_amount", "expected_sender_cost",
-        "probability_by_deadline", "tail_completion_time_hours", "guardrails_pass"], rows,
+        "probability_by_deadline", "tail_completion_time_hours", "guardrails_pass", "failed_guardrails"], rows,
         "Declared transaction combinations only. Routes and recovery amounts remain fixed. Null guardrail state means no objective was declared.")
+    if summaries:
+        report["guardrail_summary"] = summaries
+    return report

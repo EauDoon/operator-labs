@@ -73,6 +73,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Added
 
+- Corridor Lab shows why each transaction grid cell fails and counts passing cells per route.
+
 - Corridor Lab can calculate remaining wait and timely delivery for unresolved transfers, and find the first time expected recovery cash reaches a target.
 
 - Corridor Lab scenario diffs can pair renamed routes and check adverse metric changes against explicit limits.
