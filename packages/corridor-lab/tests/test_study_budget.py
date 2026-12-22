@@ -147,6 +147,13 @@ class BudgetTests(unittest.TestCase):
                 return ["study", "budget", str(root / "study"), "--capacity", str(root / "cap"), "--purchase",
                         str(root / "buy"), "--period", "shift", str(root / "shift"), "--budget", "2"]
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                for repeated in (["--budget", "6"], ["--budget=2"]):
+                    target = root / "ambiguous"
+                    errors = io.StringIO()
+                    with contextlib.redirect_stderr(errors):
+                        self.assertEqual(2, main([*args(), *repeated, "--output", str(target)]))
+                    self.assertIn("--budget exactly once", errors.getvalue())
+                    self.assertFalse(target.exists())
                 self.assertEqual(1, main([*args(), "--output", str(root / "report")]))
                 original = (root / "report").read_bytes()
                 self.assertEqual(2, main([*args(), "--output", str(root / "report")]))

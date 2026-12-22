@@ -14,6 +14,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Corridor Lab rejects a repeated study budget before writing a report, so an extra limit cannot silently replace the intended amount.
+
 - Corridor Lab now stops Save Project As if the reviewed baseline or a file variant changed on disk. Restore the input or compare the updated baseline and retry without losing draft edits.
 
 - Corridor Lab keeps the active variant’s fee changes when saving a copy with replacement routes. Evaluations now use the same routes as a reopened copy while retaining transaction edits.

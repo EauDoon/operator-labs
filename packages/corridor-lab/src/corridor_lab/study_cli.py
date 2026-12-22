@@ -70,7 +70,8 @@ def add_commands(commands):
             if name in {"procurement", "reschedule", "receive", "inspect", "clearance"}:
                 sub.add_argument("--schedule", required=True, help="chronological orders, funds and delivery leads JSON")
             if name == "budget":
-                sub.add_argument("--budget", required=True, type=int, help="integer spending limit for one fixed purchase")
+                sub.add_argument("--budget", required=True, type=int, action="append",
+                                 help="one integer spending limit for a fixed purchase")
             sub.add_argument("--capacity", required=True, help="original capacity plan JSON")
             sub.add_argument("--purchase", required=True, help="per-route slot prices and purchase limits JSON")
             sub.add_argument("--period", nargs=2, metavar=("NAME", "FILE"), action="append", required=True,
@@ -158,7 +159,9 @@ def run(args):
                 result = audit(study, capacity, purchase, periods, load_json(args.schedule))
             elif args.action == "budget":
                 from .study_budget import assess_budget
-                result = assess_budget(study, capacity, purchase, periods, args.budget)
+                if len(args.budget) != 1:
+                    raise InputError("provide --budget exactly once for a single purchase comparison")
+                result = assess_budget(study, capacity, purchase, periods, args.budget[0])
             else:
                 result = provision(study, capacity, purchase, periods)
         elif args.action in {"allocate", "expand", "stress-expansion"}:
