@@ -457,7 +457,7 @@ are now deprecated; see the deprecation note at the top of each.
 
 Both packages ship 0.3.0, tagged `corridor-lab-v0.3.0` and
 `tracecanary-v0.3.0` on the same `main` commit. This section covers every
-change on `main` since 0.2.0 (2837b4c). The real-window Windows acceptance in
+change on `main` since 0.2.0 (a3e2b40). The real-window Windows acceptance in
 `RELEASE-CHECKLIST.md` is a separate gate from these notes.
 
 ### Added
@@ -898,7 +898,7 @@ change on `main` since 0.2.0 (2837b4c). The real-window Windows acceptance in
 
 ## [0.2.0] - 2026-09-10
 
-Both packages were set to 0.2.0 on `main` in 2837b4c. This version was never
+Both packages were set to 0.2.0 on `main` in a3e2b40. This version was never
 tagged or published as a release; the summaries below are moved verbatim from
 the two `docs/RELEASE.md` files.
 
@@ -920,10 +920,10 @@ the two `docs/RELEASE.md` files.
 
 ## [0.1.1] - 2026-08-03
 
-Corridor Lab was set to 0.1.1 in 8f00cde and TraceCanary in d7fbaaf, while
+Corridor Lab was set to 0.1.1 in db99424 and TraceCanary in 696c04b, while
 each package still had its own history. This version was never tagged or
 published as a release; the summaries below are the `docs/RELEASE.md` text
-that 2837b4c replaced.
+that a3e2b40 replaced.
 
 ### Added
 
@@ -941,9 +941,9 @@ that 2837b4c replaced.
 
 ## [0.1.0] - 2026-08-02
 
-Initial releases: Corridor Lab in 550a70d and TraceCanary in be75fb9, each the
-root commit of its own history. On 2026-08-30, 4864a4f established this
-repository's package layout and 422a9c9 imported the TraceCanary history into
+Initial releases: Corridor Lab in c4e7cad and TraceCanary in 3c0aee4, each the
+root commit of its own history. On 2026-08-30, c0b0a65 established this
+repository's package layout and 8d10f36 imported the TraceCanary history into
 it. This version was never tagged.
 
 ### Added
@@ -957,7 +957,7 @@ it. This version was never tagged.
 
 This section preserves the milestone-by-milestone development record
 previously maintained in `PROGRESS.md`. The program branch was
-`dev/program-cycle-1` (from `main` at `45776ea`, the PR #30 merge).
+`dev/program-cycle-1` (from `main` at `96e3030`, the PR #30 merge).
 
 ### Baseline (PR #30 merged)
 
@@ -1012,7 +1012,7 @@ tab. Acceptance flow verified from the installed package including
 value-free human summaries.
 
 Corridor tests: 157. TraceCanary tests: 164. Both suites, compile
-checks, and GUI smoke tests green at commit `2569645`.
+checks, and GUI smoke tests green at commit `601da11`.
 
 ### Milestone 2: Corridor Lab scenario experimentation (implemented on `dev/scenario-experimentation`, base: `dev/program-cycle-1`)
 
@@ -1138,7 +1138,7 @@ checks, and GUI smoke tests green at commit `2569645`.
 
 ### Program state (checkpoint, as preserved from PROGRESS.md)
 
-- Branch `dev/scenario-experimentation`, head `828fbb4`; both workflows
+- Branch `dev/scenario-experimentation`, head `057bcce`; both workflows
   green (Linux/Windows/macOS x 3.11/3.12).
 - PRs awaiting owner approval: #31 (M1, base main) and #32 (M2-M8
   commits, base dev/program-cycle-1). The developer never merges own
@@ -1146,7 +1146,7 @@ checks, and GUI smoke tests green at commit `2569645`.
 - All eight milestones implemented; integrated journeys verified from
   installed packages; release material prepared but nothing merged,
   tagged, or published.
-- Resumption note: branch `dev/scenario-experimentation` at `93ad0cc`,
+- Resumption note: branch `dev/scenario-experimentation` at `b39fbb3`,
   CI green on both workflows, PRs #31 (M1, base main) and #32 (M2,
   base dev/program-cycle-1) open awaiting owner approval; M3-M5
   commits are stacked on the same branch and will appear in PR #32 or
@@ -1188,7 +1188,7 @@ None.
 [2.2.0]: https://github.com/EauDoon/operator-labs/pull/101
 [2.1.0]: https://github.com/EauDoon/operator-labs/pull/100
 [2.0.0]: https://github.com/EauDoon/operator-labs/pull/99
-[0.3.0]: https://github.com/EauDoon/operator-labs/compare/2837b4c...corridor-lab-v0.3.0
-[0.2.0]: https://github.com/EauDoon/operator-labs/compare/8f00cde...2837b4c
-[0.1.1]: https://github.com/EauDoon/operator-labs/compare/550a70d...8f00cde
-[0.1.0]: https://github.com/EauDoon/operator-labs/commit/550a70d
+[0.3.0]: https://github.com/EauDoon/operator-labs/compare/a3e2b40...corridor-lab-v0.3.0
+[0.2.0]: https://github.com/EauDoon/operator-labs/compare/db99424...a3e2b40
+[0.1.1]: https://github.com/EauDoon/operator-labs/compare/c4e7cad...db99424
+[0.1.0]: https://github.com/EauDoon/operator-labs/commit/c4e7cad

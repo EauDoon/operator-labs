@@ -3,11 +3,11 @@ DEPRECATED: see CHANGELOG.md for the consolidated release history. This file is 
 
 Program: sustained multi-cycle build per [ROADMAP.md](ROADMAP.md).
 Merged state: PRs #31/#32 (the full eight-milestone program) are merged into
-`main` at `28a6951` with owner approval; post-merge CI green. Earlier
+`main` at `785bf35` with owner approval; post-merge CI green. Earlier
 program milestones (M1-M8) and their verification evidence are recorded in
 git history on this file and in the PRs.
 
-## Cycle 3 (branch `dev/cycle-3`, from main at `0e40b0c`; PR #40)
+## Cycle 3 (branch `dev/cycle-3`, from main at `46e3657`; PR #40)
 
 1. **Chained variant bases (Corridor Lab):** a variant may derive from
    another saved variant (`add-variant --base NAME`, desktop Save Variant
@@ -29,11 +29,11 @@ evidence separation), zip-based evidence bundles, ASCII chart approximations.
 
 ## Cycle-3 checkpoint
 
-- PR #40 open, MERGEABLE, CI green at head `3011fdc` (both workflows).
+- PR #40 open, MERGEABLE, CI green at head `adb0b50` (both workflows).
 - Awaiting owner approval; the deferred backlog stays documented in
   ROADMAP.md.
 
-## Cycle 2 (branch `dev/cycle-2`, from main at `28a6951`)
+## Cycle 2 (branch `dev/cycle-2`, from main at `785bf35`)
 
 Fresh-review findings and completed work:
 
@@ -62,7 +62,7 @@ Fresh-review findings and completed work:
 
 ## Cycle-2 heads
 
-- PR #39 green and mergeable at `c810ae5`; PR body updated to cover all
+- PR #39 green and mergeable at `996e6f5`; PR body updated to cover all
   three-plus-one items.
 
 Deferred (still): per-run history inside project manifests, zip-based
@@ -125,7 +125,7 @@ diagnosis).
 
 Next: Milestone 6 (explainable results and evidence exports), then
 M7/M8. Resumption note: branch `dev/scenario-experimentation` at
-`93ad0cc`, CI green on both workflows, PRs #31 (M1, base main) and #32 (M2,
+`b39fbb3`, CI green on both workflows, PRs #31 (M1, base main) and #32 (M2,
 base dev/program-cycle-1) open awaiting owner approval; M3-M5 commits are
 stacked on the same branch and will appear in PR #32 or follow-ups.
 
@@ -185,7 +185,7 @@ program report.
 
 ## Program state (checkpoint)
 
-- Branch `dev/scenario-experimentation`, head `828fbb4`; both workflows
+- Branch `dev/scenario-experimentation`, head `057bcce`; both workflows
   green (Linux/Windows/macOS x 3.11/3.12).
 - PRs awaiting owner approval: #31 (M1, base main) and #32 (M2-M8 commits,
   base dev/program-cycle-1). The developer never merges own work.

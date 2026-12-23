@@ -2,7 +2,7 @@ DEPRECATED: see CHANGELOG.md for the consolidated release history. This file is 
 # Release notes (draft, awaiting owner approval)
 
 This draft covers the changes on `dev/scenario-experimentation` since the
-merge of PR #30 (`45776ea`). Nothing here is published until the owner
+merge of PR #30 (`96e3030`). Nothing here is published until the owner
 approves a release.
 
 ## Corridor Lab
