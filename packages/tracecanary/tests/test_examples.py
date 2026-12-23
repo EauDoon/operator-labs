@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import re
 import shlex
 import sys
@@ -13,9 +14,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from tracecanary.cli import EXIT_REGRESSION, main
+from tracecanary.comparison import diff_traces
+from tracecanary.contract import parse_contract
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = ROOT / "examples" / "collector-regression"
 
 
 def _fenced_block(text: str, heading: str, language: str) -> str:
@@ -28,9 +30,11 @@ def _fenced_block(text: str, heading: str, language: str) -> str:
 
 
 class CollectorRegressionExampleTests(unittest.TestCase):
+    example = "collector-regression"
+
     @classmethod
     def setUpClass(cls) -> None:
-        cls.readme = (EXAMPLE / "README.md").read_text(encoding="utf-8")
+        cls.readme = (ROOT / "examples" / cls.example / "README.md").read_text(encoding="utf-8")
 
     def _documented_arguments(self) -> list[str]:
         commands = [line for line in _fenced_block(self.readme, "## Run", "powershell").splitlines()
@@ -41,7 +45,7 @@ class CollectorRegressionExampleTests(unittest.TestCase):
     def test_documented_command_uses_the_examples_own_contract(self) -> None:
         arguments = self._documented_arguments()
         self.assertEqual(arguments[0], "diff")
-        self.assertEqual(arguments[arguments.index("--contract") + 1], "examples/collector-regression/contract.json")
+        self.assertEqual(arguments[arguments.index("--contract") + 1], f"examples/{self.example}/contract.json")
         for flag in ("--contract", "--baseline", "--candidate"):
             self.assertTrue((ROOT / arguments[arguments.index(flag) + 1]).is_file(), flag)
 
@@ -54,6 +58,17 @@ class CollectorRegressionExampleTests(unittest.TestCase):
         self.assertEqual(status, EXIT_REGRESSION)
         self.assertIn(f"exited with status `{EXIT_REGRESSION}`", self.readme)
         self.assertEqual(output.getvalue(), _fenced_block(self.readme, "## Observed output", "text"))
+
+
+class IdentityRetentionExampleTests(CollectorRegressionExampleTests):
+    example = "identity-retention"
+
+    def test_the_same_exports_pass_when_only_totals_are_compared(self) -> None:
+        directory = ROOT / "examples" / self.example
+        raw = json.loads((directory / "contract.json").read_text(encoding="utf-8"))
+        del raw["comparison_mode"]
+        payloads = [json.loads((directory / name).read_text(encoding="utf-8")) for name in ("baseline.json", "field-moved.json")]
+        self.assertEqual(diff_traces(parse_contract(raw), *payloads)["status"], "pass")
 
 
 if __name__ == "__main__":

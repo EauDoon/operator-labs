@@ -229,7 +229,8 @@ def run_campaign(
         "phases": phases,
         "summary": {"finding_counts": dict(sorted(totals.items()))},
         "required_fields": [
-            {"scope": field.scope, "key": field.key} for field in contract.required_retained_fields
+            {"scope": field.scope, "key": field.key} | ({"preserve_value": True} if field.preserve_value else {})
+            for field in contract.required_retained_fields
         ],
         "coverage": {
             "minimum_ratio": minimum_ratio,
@@ -239,6 +240,8 @@ def run_campaign(
             "batch_minimum_ratio": batch_minimum_ratio if batch is not None else None,
         },
     }
+    if contract.comparison_mode != "aggregate":
+        campaign["comparison_mode"] = contract.comparison_mode
     ensure_object_values_absent(campaign, tuple(canary.value for canary in contract.canaries))
     return campaign
 
@@ -285,13 +288,20 @@ def _compatibility_identity(campaign: dict[str, Any]) -> dict[str, Any]:
     fields = []
     for field in campaign.get("required_fields", []):
         if isinstance(field, dict):
-            fields.append({"scope": field.get("scope", ""), "key": field.get("key", "")})
+            entry = {"scope": field.get("scope", ""), "key": field.get("key", "")}
+            if field.get("preserve_value"):
+                entry["preserve_value"] = True
+            fields.append(entry)
         else:
             fields.append({"scope": getattr(field, "scope", ""), "key": getattr(field, "key", "")})
-    return {
+    identity = {
         "required_fields": fields,
         "coverage": dict(campaign.get("coverage", {})),
     }
+    # Recorded only when it is set, so other summaries keep their exact bytes.
+    if "comparison_mode" in campaign:
+        identity["comparison_mode"] = campaign["comparison_mode"]
+    return identity
 
 
 def render_campaign_human(campaign: dict[str, Any]) -> str:
@@ -461,6 +471,11 @@ def compare_summaries(
             "campaign comparison is unsupported: the summaries declare different required retained fields "
             "(identity is scope plus key); run both campaigns with the same contract"
         )
+    if baseline_identity.get("comparison_mode", "aggregate") != candidate_identity.get("comparison_mode", "aggregate"):
+        raise InputError(
+            "campaign comparison is unsupported: the summaries used different comparison modes; "
+            "run both campaigns with the same contract"
+        )
     if _coverage_identity(baseline_identity) != _coverage_identity(candidate_identity):
         raise InputError(
             "campaign comparison is unsupported: the summaries were run with different coverage thresholds "
@@ -487,7 +502,7 @@ def compare_summaries(
         "compatibility": {
             "required_fields": baseline_identity.get("required_fields", []),
             "coverage": baseline_identity.get("coverage", {}),
-        },
+        } | ({"comparison_mode": baseline_identity["comparison_mode"]} if "comparison_mode" in baseline_identity else {}),
         "phases": phases,
         "meaning": "finding codes are aggregated by value-free code; no entity identity or causal attribution is implied",
     }

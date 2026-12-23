@@ -4,9 +4,16 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["contract_version", "semantic_conventions_version", "canaries", "required_retained_fields"],
+  "allOf": [{
+    "if": {"properties": {"required_retained_fields": {"contains": {
+      "required": ["preserve_value"], "properties": {"preserve_value": {"const": true}}
+    }}}},
+    "then": {"required": ["comparison_mode"], "properties": {"comparison_mode": {"const": "span_identity"}}}
+  }],
   "properties": {
     "contract_version": {"const": "tracecanary/v1"},
     "semantic_conventions_version": {"const": "opentelemetry/semconv/1.43.0"},
+    "comparison_mode": {"enum": ["aggregate", "span_identity"], "default": "aggregate"},
     "canaries": {
       "type": "array", "minItems": 1, "uniqueItems": true,
       "items": {"type": "object", "additionalProperties": false, "required": ["label", "category", "value"], "properties": {
@@ -17,7 +24,8 @@
     "forbidden_attribute_key_prefixes": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "forbidden_path_prefixes": {"type": "array", "items": {"type": "string", "pattern": "^/"}, "uniqueItems": true},
     "required_retained_fields": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["scope", "key"], "properties": {
-      "scope": {"enum": ["resource", "scope", "span", "event", "link"]}, "key": {"type": "string", "minLength": 1}
+      "scope": {"enum": ["resource", "scope", "span", "event", "link"]}, "key": {"type": "string", "minLength": 1},
+      "preserve_value": {"type": "boolean", "default": false}
     }}},
     "limits": {"type": "object", "additionalProperties": false, "properties": {
       "max_input_bytes": {"type": "integer", "minimum": 1024, "maximum": 50000000, "default": 5000000},

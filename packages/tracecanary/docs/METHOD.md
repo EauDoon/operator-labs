@@ -8,7 +8,7 @@ TraceCanary evaluates an exported OTLP/HTTP JSON trace against a declared contra
 4. Extract resource, instrumentation-scope, span, event, and link attributes. Check exact forbidden keys and forbidden key prefixes.
 5. Check configured wildcard JSON-pointer path prefixes when a matching scalar is populated.
 6. Confirm each required retained field is present at its declared scope.
-7. For `diff`, require the baseline to pass, then compare counts of every required retained field between baseline and candidate.
+7. For `diff`, require the baseline to pass, then compare the candidate with it. The default compares the count of every required retained field over the whole export. With `comparison_mode` `span_identity`, match spans by trace and span identifier and judge each one on its own.
 
 Reports are constructed from labels, categories, keys, scopes, paths, and stable error codes. Canary values are deliberately excluded from the report model and renderer.
 

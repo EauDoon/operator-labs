@@ -36,6 +36,15 @@ FINDINGS = {item.code: item for item in (
     Finding("TC006", "Batch item not validated",
             "One file in the batch is not a trace export this contract can check, so its result is unresolved.",
             "Fix or remove the file. An unresolved item is never a pass."),
+    Finding("TC007", "File has no counterpart",
+            "A file is in only one of the two compared directories, so its result is unresolved.",
+            "Export the missing file, or remove the extra one, so that both directories hold the same names."),
+    Finding("TC008", "Baseline span is gone",
+            "A span of the baseline, matched by traceId and spanId, is not in the candidate.",
+            "Check sampling and filters. A new span never makes up for a lost one."),
+    Finding("TC009", "Required value changed",
+            "A field that the contract marks with preserve_value has another value, or none, in a matched span.",
+            "Find the transform that rewrites the field. If the change is right, take a new baseline."),
     Finding("TC010", "Contract contradicts itself",
             "A field is both required and forbidden, by its key or a key prefix.",
             "Decide which rule is right and remove the other one from the contract."),
@@ -60,6 +69,9 @@ FINDINGS = {item.code: item for item in (
     Finding("TC902", "Canary not exercised",
             "The unsanitized control does not contain a canary, so a later pass would prove nothing about it.",
             "Put the canary into the synthetic workload, export it without redaction, and run control-check again."),
+    Finding("TC903", "Spans cannot be matched",
+            "A span has no usable traceId and spanId, or the baseline has no spans, so the comparison is unresolved.",
+            "Export the same synthetic traces with their identifiers for both sides, or use comparison_mode aggregate."),
 )}
 
 

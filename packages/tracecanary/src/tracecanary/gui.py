@@ -192,6 +192,12 @@ class TraceCanaryWindow:
         self._candidate = tk.StringVar()
         self._control = tk.StringVar()
         self._batch_dir = tk.StringVar()
+        # A report does not name its files, so it is shown only while the
+        # files that it was made from are still the selected ones.
+        self._selectors = (self._contract, self._input, self._baseline, self._candidate, self._control, self._batch_dir)
+        self._result_selection: tuple[str, ...] = ()
+        for selector in self._selectors:
+            selector.trace_add("write", self._selection_changed)
         self._minimum_ratio = tk.StringVar(value="0.95")
         self._batch_ratio = tk.StringVar(value="0.95")
         self._population_scope = tk.StringVar(value="span")
@@ -792,22 +798,36 @@ class TraceCanaryWindow:
             buttons=(self._coverage_batch_button,),
         )
 
+    def _selection(self) -> tuple[str, ...]:
+        return tuple(selector.get() for selector in self._selectors)
+
+    def _selection_changed(self, *_: str) -> None:
+        """Clear a result that no longer describes the selected files."""
+        if self._result is None or self._selection() == self._result_selection:
+            return
+        self._result = None
+        self._status_label.configure(foreground=PALETTE["ink"])
+        self._status.set("Status: the selection changed. Run an action again.")
+        self._charts.show("No result for this selection", "The selected files changed, so the last result was cleared. Run an action again.", [])
+        self._set_report_text("")
+
     def _run_background(self, operation: Callable[[], GuiResult], pending_message: str, *, buttons: tuple[object, ...] = ()) -> None:
         if self._batch_job is not None and not self._batch_job.finished():
             return
         job = BackgroundBatch(operation)
         self._batch_job = job
+        selection = self._selection()
         for button in (self._batch_button, self._coverage_batch_button, *buttons):
             button.configure(state="disabled")
         self._status.set(pending_message)
         job.start()
-        self._root.after(50, lambda: self._poll_batch(job, buttons))
+        self._root.after(50, lambda: self._poll_batch(job, buttons, selection))
 
-    def _poll_batch(self, job: BackgroundBatch, buttons: tuple[object, ...] = ()) -> None:
+    def _poll_batch(self, job: BackgroundBatch, buttons: tuple[object, ...], selection: tuple[str, ...]) -> None:
         if self._batch_job is not job:
             return
         if not job.finished():
-            self._root.after(50, lambda: self._poll_batch(job, buttons))
+            self._root.after(50, lambda: self._poll_batch(job, buttons, selection))
             return
         self._batch_job = None
         for button in (self._batch_button, self._coverage_batch_button, *buttons):
@@ -816,7 +836,9 @@ class TraceCanaryWindow:
             self._messagebox.showerror("TraceCanary", f"The operation could not be completed: {job.error}")
             self._status.set(f"Status: operation failed ({job.error})")
             return
-        if job.result is not None:
+        if self._selection() != selection:
+            self._status.set("Status: the selection changed during the run, so its result was not kept. Run it again.")
+        elif job.result is not None:
             self._apply(job.result)
 
     def _demo(self) -> None:
@@ -841,6 +863,7 @@ class TraceCanaryWindow:
 
     def _apply(self, result: GuiResult) -> None:
         self._result = result
+        self._result_selection = self._selection()
         self._view = "human"
         role = STATUS_ROLES.get(result.status, "ink")
         if result.mode == "control-check" and result.status == "pass":
@@ -857,7 +880,9 @@ class TraceCanaryWindow:
             return
         self._view = view
         self._format.set(view)
-        text = self._result.human if view == "human" else self._result.json
+        self._set_report_text(self._result.human if view == "human" else self._result.json)
+
+    def _set_report_text(self, text: str) -> None:
         self._report.configure(state="normal")
         self._report.delete("1.0", "end")
         self._report.insert("1.0", text)
