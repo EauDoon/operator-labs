@@ -1,24 +1,21 @@
 """Chart geometry shared by the HTML report and the desktop preview.
 
-A figure is a list of plain marks in a fixed coordinate space. The HTML
-renderer turns the marks into inline SVG and the desktop app draws the same
-marks on a canvas, so both surfaces show one picture of a report. Floats
-appear here only as pixel positions; every printed number is the report's own
-decimal text.
+Floats appear here only as pixel positions; every printed number is the
+report's own decimal text.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 
-WIDTH = 440
+from .figure import CHARACTER_WIDTH, Figure
+
 MAX_BAR_ROUTES = 12
 MAX_LINE_ROUTES = 8
 MAX_FIGURES = 12
 MAX_GRID_CELLS = 400
-CHARACTER_WIDTH = 7.4
 SERIES_ROLES = tuple(f"series{index}" for index in range(1, MAX_LINE_ROUTES + 1))
 
 # One validated dark palette for both surfaces. Keys are the roles marks use.
@@ -31,6 +28,10 @@ PALETTE = {
     "ink": "#eef1f2",
     "muted": "#a9b1b6",
     "accent": "#8cc4ff",
+    "accent_hover": "#a6d2ff",
+    "accent_press": "#6facec",
+    "accent_print": "#1d5f9e",
+    "on_accent": "#0b1a28",
     "pass": "#5fcf9f",
     "fail": "#ff8a7a",
     "limit": "#f4c26b",
@@ -43,44 +44,6 @@ PALETTE = {
     "series7": "#63d3dd",
     "series8": "#c3c9cd",
 }
-
-
-@dataclass(frozen=True)
-class Mark:
-    """One drawing instruction: line, rect, dot, text, or path."""
-
-    kind: str
-    role: str
-    points: tuple[float, ...]
-    text: str = ""
-    anchor: str = "start"
-    width: float = 1.0
-    dashed: bool = False
-    title: str = ""
-
-
-@dataclass
-class Figure:
-    title: str
-    summary: str
-    height: float
-    width: float = WIDTH
-    marks: list[Mark] = field(default_factory=list)
-
-    def line(self, x1: float, y1: float, x2: float, y2: float, role: str = "grid", *, width: float = 1.0, dashed: bool = False) -> None:
-        self.marks.append(Mark("line", role, (x1, y1, x2, y2), width=width, dashed=dashed))
-
-    def rect(self, x: float, y: float, width: float, height: float, role: str, *, title: str = "") -> None:
-        self.marks.append(Mark("rect", role, (x, y, max(width, 0.0), height), title=title))
-
-    def dot(self, x: float, y: float, radius: float, role: str, *, title: str = "") -> None:
-        self.marks.append(Mark("dot", role, (x, y, radius), title=title))
-
-    def text(self, x: float, y: float, text: str, role: str = "muted", anchor: str = "start") -> None:
-        self.marks.append(Mark("text", role, (x, y), text=text, anchor=anchor))
-
-    def path(self, points: Iterable[tuple[float, float]], role: str) -> None:
-        self.marks.append(Mark("path", role, tuple(value for point in points for value in point), width=2.0))
 
 
 def short_names(identifiers: list[str], limit: int | None = 21) -> dict[str, str]:

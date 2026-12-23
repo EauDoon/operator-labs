@@ -7,13 +7,13 @@ modules they already loaded.
 
 from __future__ import annotations
 
-from .charts import PALETTE, Figure
+from .charts import PALETTE
+from .figure import Figure
 
 TEXT_FAMILIES = ("Segoe UI Variable Text", "Segoe UI", "SF Pro Text", "Helvetica Neue", "Inter", "Noto Sans", "Cantarell", "DejaVu Sans")
 CODE_FAMILIES = ("Cascadia Mono", "Consolas", "SF Mono", "Menlo", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono")
 FIELD = "#101112"
 HOVER = "#2d3033"
-ON_ACCENT = "#0b1a28"
 
 
 def _family(available: set[str], preferred: tuple[str, ...], fallback: str) -> str:
@@ -38,14 +38,14 @@ def apply_theme(root: object, tk: object, ttk: object) -> dict[str, tuple]:
     ink, muted, accent = PALETTE["ink"], PALETTE["muted"], PALETTE["accent"]
     root.configure(background=canvas)
     # The drop-down list of a combobox is a classic Tk listbox.
-    for option, value in (("background", raised), ("foreground", ink), ("selectBackground", accent), ("selectForeground", ON_ACCENT)):
+    for option, value in (("background", raised), ("foreground", ink), ("selectBackground", accent), ("selectForeground", PALETTE["on_accent"])):
         root.option_add(f"*TCombobox*Listbox.{option}", value)
 
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure(".", background=canvas, foreground=ink, fieldbackground=FIELD, bordercolor=rule, lightcolor=panel,
                     darkcolor=panel, troughcolor=canvas, focuscolor=accent, insertcolor=ink, selectbackground=accent,
-                    selectforeground=ON_ACCENT, font=fonts["body"])
+                    selectforeground=PALETTE["on_accent"], font=fonts["body"])
     style.configure("Title.TLabel", font=fonts["title"])
     style.configure("Heading.TLabel", font=fonts["heading"])
     style.configure("Muted.TLabel", foreground=muted)
@@ -59,10 +59,10 @@ def apply_theme(root: object, tk: object, ttk: object) -> dict[str, tuple]:
     style.configure("TButton", background=raised, bordercolor=rule, lightcolor=raised, darkcolor=raised, padding=(12, 6), relief="flat", width=-8)
     style.map("TButton", background=[("disabled", panel), ("pressed", rule), ("active", HOVER)], foreground=[("disabled", muted)],
               bordercolor=[("focus", accent)], lightcolor=[("active", HOVER)], darkcolor=[("active", HOVER)])
-    style.configure("Primary.TButton", background=accent, foreground=ON_ACCENT, bordercolor=accent, lightcolor=accent, darkcolor=accent, font=fonts["strong"])
-    style.map("Primary.TButton", background=[("disabled", panel), ("pressed", "#6facec"), ("active", "#a6d2ff")],
+    style.configure("Primary.TButton", background=accent, foreground=PALETTE["on_accent"], bordercolor=accent, lightcolor=accent, darkcolor=accent, font=fonts["strong"])
+    style.map("Primary.TButton", background=[("disabled", panel), ("pressed", PALETTE["accent_press"]), ("active", PALETTE["accent_hover"])],
               foreground=[("disabled", muted)], bordercolor=[("focus", ink)],
-              lightcolor=[("active", "#a6d2ff")], darkcolor=[("active", "#a6d2ff")])
+              lightcolor=[("active", PALETTE["accent_hover"])], darkcolor=[("active", PALETTE["accent_hover"])])
     for widget in ("TEntry", "TCombobox"):
         style.configure(widget, fieldbackground=FIELD, foreground=ink, bordercolor=rule, lightcolor=FIELD, darkcolor=FIELD,
                         arrowcolor=muted, background=raised, padding=6)
@@ -88,7 +88,7 @@ def apply_theme(root: object, tk: object, ttk: object) -> dict[str, tuple]:
 def style_text(widget: object, fonts: dict[str, tuple], *, code: bool = True) -> None:
     """Give a classic Tk text widget the same colours as the ttk fields."""
     widget.configure(background=PALETTE["panel"], foreground=PALETTE["ink"], insertbackground=PALETTE["ink"],
-                     selectbackground=PALETTE["accent"], selectforeground=ON_ACCENT, relief="flat", borderwidth=0,
+                     selectbackground=PALETTE["accent"], selectforeground=PALETTE["on_accent"], relief="flat", borderwidth=0,
                      highlightthickness=1, highlightbackground=PALETTE["rule"], highlightcolor=PALETTE["accent"],
                      padx=14, pady=12, font=fonts["code" if code else "body"])
 
@@ -204,7 +204,7 @@ class ChartPane:
         self.frame.columnconfigure(0, weight=1)
         self.frame.rowconfigure(0, weight=1)
         self._fonts = fonts
-        self._content: tuple[str, str, list[Figure]] = ("", "", [])
+        self._content: tuple[str, str, list[Figure], str, list[tuple[str, str]]] = ("", "", [], "ink", [])
         self._width = 0
         self.canvas = tk.Canvas(self.frame, background=PALETTE["canvas"], highlightthickness=0, borderwidth=0, yscrollincrement=20, takefocus=1)
         self.canvas.grid(row=0, column=0, sticky="nsew")
@@ -217,8 +217,9 @@ class ChartPane:
         for key, amount in (("<Up>", -2), ("<Down>", 2), ("<Prior>", -12), ("<Next>", 12)):
             self.canvas.bind(key, lambda _event, step=amount: self.canvas.yview_scroll(step, "units"))
 
-    def show(self, title: str, lede: str, figures: list[Figure]) -> None:
-        self._content = (title, lede, figures)
+    def show(self, title: str, lede: str, figures: list[Figure], *, role: str = "ink", notes: list[tuple[str, str]] | None = None) -> None:
+        """Draw a headline in the colour of ``role``, a sentence, the charts, then headed notes."""
+        self._content = (title, lede, figures, role, notes or [])
         self._draw()
         self.canvas.yview_moveto(0)
 
@@ -228,17 +229,17 @@ class ChartPane:
             self._draw()
 
     def _draw(self) -> None:
-        canvas, (title, lede, figures) = self.canvas, self._content
+        canvas, (title, lede, figures, role, notes) = self.canvas, self._content
         self._width = canvas.winfo_width()
         edge = self.GAP
         width = max(self._width, 360) - edge * 2
         canvas.delete("all")
         wrap = width
-        item = canvas.create_text(edge, edge, text=title, anchor="nw", fill=PALETTE["ink"], font=self._fonts["title"], width=wrap)
+        item = canvas.create_text(edge, edge, text=title, anchor="nw", fill=PALETTE[role], font=self._fonts["title"], width=wrap)
         item = canvas.create_text(edge, canvas.bbox(item)[3] + 6, text=lede, anchor="nw", fill=PALETTE["muted"], font=self._fonts["body"], width=min(wrap, 760))
         top = canvas.bbox(item)[3] + 18
         columns = min(max(1, width // 380), 3, max(len(figures), 1))
-        column = min((width - self.GAP * (columns - 1)) / columns, 600)
+        column = min((width - self.GAP * (columns - 1)) / columns, 480)
         for start in range(0, len(figures), columns):
             tallest, cards = 0.0, []
             for index, figure in enumerate(figures[start:start + columns]):
@@ -254,4 +255,8 @@ class ChartPane:
             for card, x in cards:
                 canvas.coords(card, x, top, x + column, tallest)
             top = tallest + self.GAP
+        for heading, text in notes:
+            item = canvas.create_text(edge, top + 6, text=heading, anchor="nw", fill=PALETTE["ink"], font=self._fonts["strong"], width=wrap)
+            item = canvas.create_text(edge, canvas.bbox(item)[3] + 3, text=text, anchor="nw", fill=PALETTE["muted"], font=self._fonts["body"], width=min(wrap, 760))
+            top = canvas.bbox(item)[3] + self.GAP
         canvas.configure(scrollregion=(0, 0, width + edge * 2, top))
