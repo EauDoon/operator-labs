@@ -232,6 +232,18 @@ def _facts(report: dict[str, Any]) -> list[tuple[str, str]]:
     return facts
 
 
+def page_text(page: str) -> str:
+    """The text a reader sees in the body of a page, one fragment per line."""
+    return html.unescape(re.sub(r"<[^>]*>", "\n", page[page.index("<body>"):]))
+
+
+def fixed_wording() -> str:
+    """Page and explanation wording that depends on the mode or the finding code."""
+    parts = [text for texts in _MODES.values() for text in texts]
+    parts.extend(text for item in FINDINGS.values() for text in (item.title, item.meaning, item.next_step))
+    return "\n".join(parts)
+
+
 def render_html(report: dict[str, Any], redacted_values: tuple[str, ...] = ()) -> str:
     """Render any value-free report as one offline page.
 
@@ -248,6 +260,5 @@ def render_html(report: dict[str, Any], redacted_values: tuple[str, ...] = ()) -
         data_html(canonical_json(report)),
         f"<footer>{escape(_FOOTER)}</footer>",
     ))
-    body = page[page.index("<body>"):]
-    ensure_text_values_absent(html.unescape(re.sub(r"<[^>]*>", "\n", body)), redacted_values)
+    ensure_text_values_absent(page_text(page), redacted_values)
     return page

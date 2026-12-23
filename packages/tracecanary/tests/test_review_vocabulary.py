@@ -35,6 +35,22 @@ class ReviewVocabularyTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(flagged(contract_with(value)), ["canaries[5]"])
 
+    def test_web_page_and_explanation_wording_is_flagged(self):
+        for value in ("Next step:", "Findings by code", "Report data as JSON", "complete telemetry",
+                      "The export is large enough", "Raise the SDK", "Telemetry was dropped"):
+            with self.subTest(value=value):
+                self.assertEqual(flagged(contract_with(value)), ["canaries[5]"])
+
+    def test_a_flagged_page_wording_really_withholds_the_page(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            missing = write_fixture(root / "missing.json", "missing-operational-fields.json")
+            contract = write_json(root / "contract.json", contract_with("Next step:"))
+            page = root / "report.html"
+            code, stdout, stderr = run_cli("check", "--contract", contract, "--input", missing, "--output", page)
+            self.assertEqual((code, stdout, stderr), (2, "", ""))
+            self.assertFalse(page.exists())
+
     def test_unique_synthetic_values_and_the_fixture_contract_pass(self):
         self.assertEqual(review_contract(bundle()["contract.json"])["status"], "pass")
         for value in ("TCANARY_9f2c4e1a7b3d5068", "TCANARY_ZZ_0001", "item-0300"):
