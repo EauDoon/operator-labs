@@ -499,7 +499,7 @@ class ScenarioTests(unittest.TestCase):
             ),
             (
                 ["stress-grid", "--help"],
-                ("--values-a", "comma-separated decimal values", "json, csv, or markdown", "CORRIDOR_LAB_FORMAT"),
+                ("--values-a", "comma-separated decimal values", "json, csv, markdown, or html", "CORRIDOR_LAB_FORMAT"),
             ),
             (
                 ["batch", "--help"],
