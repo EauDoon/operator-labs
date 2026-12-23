@@ -108,13 +108,13 @@ def _report_vocabulary() -> str:
     report, so building this can never fail closed.
     """
     from tracecanary.campaign import render_campaign_human
-    from tracecanary.html_report import fixed_wording
+    from tracecanary.html_report import fixed_wording, page_text, render_html
 
     parts: list[str] = [*REPORT_CODES, fixed_wording()]
     for status in _VOCABULARY_STATUSES:
         for mode in _VOCABULARY_MODES:
             report = build_report("tracecanary/v1", status, [], mode=mode)
-            parts.extend((render_human(report), render_json(report)))
+            parts.extend((render_human(report), render_json(report), page_text(render_html(report))))
         batch: BatchReport = {"batch_version": "tracecanary.batch/v1", "contract_version": "tracecanary/v1",
                               "status": status, "items": []}
         parts.extend((render_batch_human(batch), render_json(batch), render_sarif(batch), render_junit(batch)))

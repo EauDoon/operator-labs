@@ -26,7 +26,7 @@ are now deprecated; see the deprecation note at the top of each.
 
 - TraceCanary contract review also flags a canary value that occurs in the wording of web pages or finding explanations.
 
-- The TraceCanary desktop app withholds every result whose text holds a declared canary value, as the command line does. Before, a single check, a batch or an error message could still show one.
+- The TraceCanary desktop app withholds the result of a check or a batch, and the message of a failed one, when its text holds a declared canary value. The command line already did this for batches.
 
 - A TraceCanary desktop run keeps the contract it started with. Editing the contract file during a long batch no longer affects the result.
 
