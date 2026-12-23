@@ -4,9 +4,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from tracecanary.batching import run_batch
 from tracecanary.fixture import bundle
 from tracecanary.gui import save_gui_report
 from tracecanary.gui_controller import GuiResult, TraceCanaryController
@@ -110,6 +112,48 @@ class GuiReportExportProtectionTests(unittest.TestCase):
                     save_gui_report(destination, result, "html")
                 self.assertFalse(destination.exists())
         self.assertIn("<h1", controller.check(self.paths["contract.json"], self.paths["safe-export.json"]).page)
+
+    def _contract_with(self, value: str) -> Path:
+        contract = json.loads(json.dumps(bundle()["contract.json"]))
+        contract["canaries"].append({"label": "clash", "category": "prompt", "value": value})
+        path = Path(tempfile.mkdtemp(dir=self._temporary.name)) / "contract.json"
+        path.write_text(json.dumps(contract), encoding="utf-8")
+        return path
+
+    def _exports(self) -> Path:
+        directory = Path(tempfile.mkdtemp(dir=self._temporary.name))
+        (directory / "safe.json").write_bytes(self.paths["safe-export.json"].read_bytes())
+        return directory
+
+    def test_a_canary_in_a_page_title_or_table_label_withholds_the_page(self):
+        for value in ("passed | TraceCanary", "File, Status, Findings"):
+            with self.subTest(value=value):
+                result = self._controller().batch(self._contract_with(value), self._exports())
+                self.assertEqual((result.status, result.page), ("pass", ""))
+
+    def test_batch_text_with_a_canary_is_withheld_like_the_command_line(self):
+        for value in ("file(s)", '"items":['):
+            with self.subTest(value=value):
+                result = self._controller().batch(self._contract_with(value), self._exports())
+                self.assertEqual((result.exit_code, result.human, result.json, result.page), (2, "", "", ""))
+
+    def test_guidance_after_the_contract_loaded_is_checked_too(self):
+        result = self._controller().check(self._contract_with("guarantee of privacy"), self.paths["invalid-export.json"])
+        self.assertIn("GUI005", result.human)
+        self.assertEqual(result.page, "")
+
+    def test_a_run_keeps_the_contract_it_started_with(self):
+        contract, exports = self._contract_with("TCANARY_FIRST"), self._exports()
+
+        def run_then_edit(*args, **options):
+            report = run_batch(*args, **options)
+            contract.write_text("{}", encoding="utf-8")
+            return report
+
+        with patch("tracecanary.gui_controller.run_batch", run_then_edit):
+            result = self._controller().batch(contract, exports)
+        self.assertEqual(result.status, "pass")
+        self.assertNotEqual(result.page, "")
 
     def test_failed_write_cleans_up_temporary_files(self):
         controller = self._controller()

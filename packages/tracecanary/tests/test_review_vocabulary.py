@@ -37,7 +37,7 @@ class ReviewVocabularyTests(unittest.TestCase):
 
     def test_web_page_and_explanation_wording_is_flagged(self):
         for value in ("Next step:", "Findings by code", "Report data as JSON", "complete telemetry",
-                      "The export is large enough", "Raise the SDK", "Telemetry was dropped"):
+                      "The export is large enough", "File, Status, Findings", "passed | TraceCanary", "Raise the SDK", "Telemetry was dropped"):
             with self.subTest(value=value):
                 self.assertEqual(flagged(contract_with(value)), ["canaries[5]"])
 
