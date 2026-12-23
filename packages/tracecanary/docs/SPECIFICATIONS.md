@@ -49,7 +49,7 @@ Each finding contains `code`, `message`, and `path`. Canary findings also includ
 
 A batch JSON report contains `batch_version` (`tracecanary.batch/v1`), `contract_version`, `status`, and `items`. Each item has `id`, `status`, and a nested single-trace `report`. `--include-paths` adds `path` with a directory-relative POSIX path. Batch `human` output lists item ids and statuses only; HTML, SARIF and JUnit renderings are derived from the same item list. SARIF output lists a rule for each finding code with its title, meaning and next step.
 
-Every report also has an HTML rendering. It is built only from the report object, so it holds no more than the JSON does. The page is one file with no script and no external reference, and its text is checked against the canary values like every other rendering. Markup and styles are the same on every page and are not checked.
+Every report also has an HTML rendering. It is built only from the report object, so it holds no more than the JSON does. The page is one file with no script and no external reference, and its title, labels and text are checked against the canary values like every other rendering. Tags and styles hold no report data and are not checked.
 
 Inspection modes add their named value-free metadata to the common report.
 `control-check` is a positive-control test: pass means every declared canary

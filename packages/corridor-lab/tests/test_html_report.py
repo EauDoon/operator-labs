@@ -9,7 +9,7 @@ from pathlib import Path
 
 from helpers import ROOT, route, scenario
 
-from corridor_lab.charts import PALETTE, _tick_texts, _ticks, report_figures, short_names
+from corridor_lab.charts import CHARACTER_WIDTH, PALETTE, _tick_texts, _ticks, report_figures, short_names
 from corridor_lab.cli import main
 from corridor_lab.html_report import headline, render_html
 from corridor_lab.page import MAX_EMBEDDED_JSON_BYTES
@@ -156,11 +156,25 @@ class ChartTests(unittest.TestCase):
             self.assertTrue(all(len(name) <= 21 for name in names.values()))
 
     def test_axis_labels_stay_distinct_for_close_values(self):
-        self.assertEqual(_tick_texts(_ticks(1_500_000, 1_504_000)), ["1,500,000", "1,502,000", "1,504,000"])
+        self.assertEqual(_tick_texts(*_ticks(1_500_000, 1_504_000)), ["1,500,000", "1,502,000", "1,504,000"])
         for low, high in ((1000.001, 1000.004), (0, 1), (-3, 7), (1e-9, 4e-9), (1e13, 3e13), (1e12, 1e12 + 5)):
             with self.subTest(low=low, high=high):
-                texts = _tick_texts(_ticks(low, high))
+                texts = _tick_texts(*_ticks(low, high))
                 self.assertEqual(len(set(texts)), len(texts))
+
+    def test_x_labels_stay_inside_the_figure_and_apart(self):
+        for low, high in ((1504000.10, 1504000.20), (1_100_000, 1_400_000), (1000000000.01, 1000000000.04), (1e-9, 4e-9), (0, 1)):
+            with self.subTest(low=low, high=high):
+                rows = [{"route_id": "a", "parameter": "send_amount", "value": repr(value), "expected_sender_cost": cost}
+                        for value, cost in ((low, "1"), (high, "2"))]
+                figure = report_figures({"report_version": "corridor-lab.sensitivity/v1", "rows": rows})[0]
+                baseline = max(mark.points[1] for mark in figure.marks if mark.kind == "text" and mark.text != "send_amount")
+                spans = [(mark.points[0] - len(mark.text) * CHARACTER_WIDTH / 2, mark.points[0] + len(mark.text) * CHARACTER_WIDTH / 2)
+                         for mark in figure.marks if mark.kind == "text" and mark.points[1] == baseline]
+                self.assertGreaterEqual(len(spans), 2)
+                self.assertGreaterEqual(spans[0][0], 0)
+                self.assertLessEqual(spans[-1][1], figure.width)
+                self.assertTrue(all(left[1] < right[0] for left, right in zip(spans, spans[1:])))
 
     def test_hover_text_keeps_the_decimals_of_the_report(self):
         rows = [{"route_id": "a", "parameter": "send_amount", "value": value, "expected_sender_cost": cost}

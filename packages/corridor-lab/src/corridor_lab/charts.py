@@ -85,8 +85,8 @@ def _number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _ticks(low: float, high: float, count: int = 3) -> list[float]:
-    """Round tick positions covering [low, high]."""
+def _ticks(low: float, high: float, count: int = 3) -> tuple[list[float], float]:
+    """Round tick positions covering [low, high], and the step between them."""
     if high <= low:
         spread = abs(low) * 0.1 or 1.0
         low, high = low - spread, high + spread
@@ -94,19 +94,32 @@ def _ticks(low: float, high: float, count: int = 3) -> list[float]:
     power = 10.0 ** math.floor(math.log10(raw))
     step = next((power * factor for factor in (1, 2, 2.5, 5) if raw <= power * factor), power * 10)
     first, last = math.floor(low / step), math.ceil(high / step)
-    return [index * step for index in range(first, last + 1)]
+    return [index * step for index in range(first, last + 1)], step
 
 
-def _tick_texts(ticks: list[float]) -> list[str]:
+def _tick_texts(ticks: list[float], step: float) -> list[str]:
     """Label ticks with as many decimals as their step needs, so no two read alike."""
-    step = ticks[1] - ticks[0]
     decimals = next((places for places in range(12) if abs(round(step, places) - step) < step * 1e-6), 12)
     texts = [f"{value:,.{decimals}f}" for value in ticks]
     if max(map(len, texts)) > 14:  # Very large or very small values.
-        size = max(map(abs, ticks))
-        digits = max(math.ceil(math.log10(size / step)) + 1, 1)
-        texts = [f"{value:.{digits}e}" for value in ticks]
+        digits = next((places for places in range(17) if all(abs(float(f"{value:.{places}e}") - value) < step * 1e-3 for value in ticks)), 17)
+        texts = min(texts, [f"{value:.{digits}e}" for value in ticks], key=lambda items: max(map(len, items)))
     return ["0" if float(text.replace(",", "")) == 0 else text for text in texts]
+
+
+def _row_labels(centres: list[float], texts: list[str], width: float) -> list[tuple[float, str]]:
+    """Place centred labels inside the figure. Leave out inner ones that would overlap."""
+    # Digits run wider than average text in most fonts, so allow 20% more.
+    halves = [len(text) * CHARACTER_WIDTH * 0.6 for text in texts]
+    placed = [(min(max(centre, half), width - half), half, text) for centre, half, text in zip(centres, halves, texts)]
+    kept = [placed[0]]
+    end = placed[-1]
+    for label in placed[1:-1]:
+        if kept[-1][0] + kept[-1][1] + 6 <= label[0] - label[1] and label[0] + label[1] + 6 <= end[0] - end[1]:
+            kept.append(label)
+    if kept[-1][0] + kept[-1][1] + 6 <= end[0] - end[1]:
+        kept.append(end)
+    return [(centre, text) for centre, _, text in kept]
 
 
 def _wrap_legend(figure: Figure, entries: list[tuple[str, str]], y: float, left: float = 0) -> float:
@@ -140,16 +153,16 @@ class _Axes:
 
 
 def _axes(figure: Figure, xs: list[float], ys: list[float], x_label: str, y_label: str, top: float) -> _Axes:
-    x_ticks, y_ticks = _ticks(min(xs), max(xs)), _ticks(min(ys), max(ys))
-    x_texts, y_texts = _tick_texts(x_ticks), _tick_texts(y_ticks)
+    (x_ticks, x_step), (y_ticks, y_step) = _ticks(min(xs), max(xs)), _ticks(min(ys), max(ys))
+    y_texts = _tick_texts(y_ticks, y_step)
     gutter = max(map(len, y_texts)) * CHARACTER_WIDTH + 12
     axes = _Axes(gutter, top + 24, figure.width - 14, figure.height - 46, x_ticks, y_ticks)
     figure.text(0, top + 9, y_label)
     for value, text in zip(y_ticks, y_texts):
         figure.line(axes.left, axes.y(value), axes.right, axes.y(value))
         figure.text(axes.left - 8, axes.y(value) + 5, text, anchor="end")
-    for value, text in zip(x_ticks, x_texts):
-        figure.text(axes.x(value), axes.bottom + 19, text, anchor="middle")
+    for centre, text in _row_labels([axes.x(value) for value in x_ticks], _tick_texts(x_ticks, x_step), figure.width):
+        figure.text(centre, axes.bottom + 19, text, anchor="middle")
     figure.line(axes.left, axes.bottom, axes.right, axes.bottom, "rule")
     figure.text((axes.left + axes.right) / 2, figure.height - 4, x_label, anchor="middle")
     return axes

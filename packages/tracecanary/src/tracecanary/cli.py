@@ -781,7 +781,7 @@ def _render(report: Any, output_format: str, human: Callable[[Any], str], redact
     if output_format == "html":
         from tracecanary.html_report import render_html
 
-        # Checks the text a reader sees. Markup and styles are the same on every page.
+        # Checks the title, labels and text. Tags and styles hold no report data.
         return render_html(report, redacted_values)
     text = render_json(report) if output_format == "json" else human(report)
     ensure_text_values_absent(text, redacted_values)

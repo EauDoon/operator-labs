@@ -26,6 +26,10 @@ are now deprecated; see the deprecation note at the top of each.
 
 - TraceCanary contract review also flags a canary value that occurs in the wording of web pages or finding explanations.
 
+- The TraceCanary desktop app withholds every result whose text holds a declared canary value, as the command line does. Before, a single check, a batch or an error message could still show one.
+
+- A TraceCanary desktop run keeps the contract it started with. Editing the contract file during a long batch no longer affects the result.
+
 - Corridor Lab now stops Save Project As if the reviewed baseline or a file variant changed on disk. Restore the input or compare the updated baseline and retry without losing draft edits.
 
 - Corridor Lab keeps the active variant’s fee changes when saving a copy with replacement routes. Evaluations now use the same routes as a reopened copy while retaining transaction edits.

@@ -247,8 +247,10 @@ def _facts(report: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def page_text(page: str) -> str:
-    """The text a reader sees in the body of a page, one fragment per line."""
-    return html.unescape(re.sub(r"<[^>]*>", "\n", page[page.index("<body>"):]))
+    """Everything a page says, one fragment per line: its title, its labels and its text."""
+    title, body = page[page.index("<title>"):page.index("</title>")], page[page.index("<body>"):]
+    labels = re.findall(r'aria-label="([^"]*)"', body)
+    return html.unescape("\n".join([re.sub(r"<[^>]*>", "\n", title + body), *labels]))
 
 
 def fixed_wording() -> str:
