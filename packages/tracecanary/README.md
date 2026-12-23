@@ -24,7 +24,7 @@ Supported in this release:
 - Exact synthetic-canary detection anywhere in a supported payload.
 - Forbidden attribute keys, key prefixes, and wildcard JSON-pointer path prefixes.
 - Required fields at resource, instrumentation-scope, span, span-event, and span-link scope (contract scopes `resource`, `scope`, `span`, `event`, `link`).
-- Baseline-to-candidate retained-field count comparison.
+- Baseline-to-candidate comparison: retained-field counts, or each span matched by its identifiers, with optional value checks. It works for two files or two directories.
 - Stable JSON, HTML and human-readable reports.
 - Bounded directory checks with deterministic JSON, HTML, SARIF, and JUnit output.
 - A GitHub Action that checks a directory of exports on each change.
@@ -115,7 +115,7 @@ Each tab answers one question. `Ctrl+1` to `Ctrl+7` switch tabs.
 | **6. Batch** | Does every file pass? | Check a directory, with an optional baseline and population gate, or add up its coverage. |
 | **7. Campaign** | Does everything pass together? | Run every selected check in one pass, save the summary or evidence, and compare two summaries. |
 
-The result stays below the tabs. **Summary** shows the headline, the charts and a next step for each finding. **Text** shows the report as text or JSON, with a search box. **Save as Web Page...** writes the HTML report and opens it in your browser.
+The result stays below the tabs. **Summary** shows the headline, the charts and a next step for each finding. **Text** shows the report as text or JSON, with a search box. When you select another file, the last result is cleared, so a result always belongs to the files on screen. **Save as Web Page...** writes the HTML report and opens it in your browser.
 
 The app writes a file only after you choose where. It refuses a destination that would replace a tracked input (symlinks and hard links included) or that is inside a scanned batch directory. It calls the TraceCanary library directly and never starts a subprocess.
 
@@ -202,7 +202,7 @@ A population gate needs both `--population-scope` and `--population-minimum`; ha
 
 ## Regression campaigns
 
-`tracecanary campaign run PROJECT [--control control.json] [--format json|human|html] [--output FILE] [--save-summary summary.json] [--save-evidence evidence.json]` runs one bounded campaign from a saved project: contract validity, canary exercise in the unsanitized positive control (a control pass confirms exercise, never a privacy pass), baseline validity (a failing baseline is never used), per-candidate privacy and retention findings, the batch directory through the bounded batch engine, and the configured coverage and population gates. A population gate applies to every named candidate, whose `TC013` findings appear in the population-gate phase while privacy findings stay with the candidate, and to every batch file in the batch phase. Every phase keeps its own status; the campaign status applies unresolved precedence. Value-free, deterministic summaries are saved only through the explicit `--save-summary` action (outside the project directory), and `tracecanary campaign compare baseline.json candidate.json` compares two saved summaries after strict compatibility checks (same contract version, identical required retained fields by scope and key, and identical coverage thresholds and population definitions; incompatible pairs are reported as unsupported rather than compared loosely), aggregating findings by value-free code as persistent, resolved, or new. This implies no entity identity and no cause. `tracecanary project promote-baseline PROJECT --candidate candidate.json` promotes a candidate to the project baseline only after the candidate satisfies the contract. The desktop **Campaign** tab runs the same campaign over the current selectors, including **Include subdirectories** and **Show file names in the report** for the batch directory, saves summaries, and compares saved summaries. A population minimum that is not a whole number shows guidance instead of being ignored.
+`tracecanary campaign run PROJECT [--control control.json] [--format json|human|html] [--output FILE] [--save-summary summary.json] [--save-evidence evidence.json]` runs one bounded campaign from a saved project: contract validity, canary exercise in the unsanitized positive control (a control pass confirms exercise, never a privacy pass), baseline validity (a failing baseline is never used), per-candidate privacy and retention findings, the batch directory through the bounded batch engine, and the configured coverage and population gates. A population gate applies to every named candidate, whose `TC013` findings appear in the population-gate phase while privacy findings stay with the candidate, and to every batch file in the batch phase. Every phase keeps its own status; the campaign status applies unresolved precedence. Value-free, deterministic summaries are saved only through the explicit `--save-summary` action (outside the project directory), and `tracecanary campaign compare baseline.json candidate.json` compares two saved summaries after strict compatibility checks (same contract version, identical required retained fields by scope and key, the same comparison mode, and identical coverage thresholds and population definitions; incompatible pairs are reported as unsupported rather than compared loosely), aggregating findings by value-free code as persistent, resolved, or new. This implies no entity identity and no cause. `tracecanary project promote-baseline PROJECT --candidate candidate.json` promotes a candidate to the project baseline only after the candidate satisfies the contract. The desktop **Campaign** tab runs the same campaign over the current selectors, including **Include subdirectories** and **Show file names in the report** for the batch directory, saves summaries, and compares saved summaries. A population minimum that is not a whole number shows guidance instead of being ignored.
 
 `campaign run PROJECT` evaluates both the saved `input` and the saved `candidate`, when present.
 `campaign run --candidate extra.json` adds a candidate; it does not replace or
@@ -268,6 +268,7 @@ After installation, use:
 tracecanary validate contract.json
 tracecanary check --contract contract.json --input export.json
 tracecanary diff --contract contract.json --baseline safe.json --candidate changed.json
+tracecanary diff-dir --contract contract.json --baseline-dir before --candidate-dir after
 tracecanary batch --contract contract.json --input-dir exports --format sarif
 tracecanary explain TC001
 tracecanary fixture create --output example/
@@ -278,7 +279,7 @@ From a fresh checkout, set `PYTHONPATH=src` and replace `tracecanary` with `pyth
 
 Exit status `2` with no output at all, on both stdout and stderr, means a report was withheld: a protected canary value occurs in the report's own text, so printing the report, or any explanation of the refusal, could disclose the value. The same applies to every command, including `contract review` and `campaign run`, and the desktop shows an empty result. Use unique synthetic canary values, such as `TCANARY_` followed by random hex digits, that cannot occur in ordinary report wording; `contract review` flags a canary that collides with TraceCanary's fixed report wording before any run.
 
-`validate`, `check`, and `diff` accept `--format human` (default), `json` or `html`. `batch` accepts `--format json` (default), `html`, `human`, `sarif`, or `junit`. Without `--format`, an `--output` name that ends in `.html` selects HTML. SARIF output describes each rule, so a viewer can show its meaning and next step. In `batch`, `--recursive` includes `*.json` files in subdirectories; `--include-paths` adds directory-relative POSIX paths to JSON, HTML, SARIF, and JUnit items. Batch input is bounded by `limits.max_batch_files` (default 256). Batch `human` output is a per-item status rollup and does not repeat finding labels. A file is part of a batch directory when its name ends in `.json`, compared without case, on every platform; the same rule is used to fingerprint a saved project's batch directory, so a project and a batch over the same folder never disagree about which files belong to it. A saved batch with `--batch-recursive` fingerprints and copies JSON files in subdirectories, matching `batch --recursive`.
+`validate`, `check`, and `diff` accept `--format human` (default), `json` or `html`. `batch` accepts `--format json` (default), `html`, `human`, `sarif`, or `junit`. Without `--format`, an `--output` name that ends in `.html` selects HTML. SARIF output describes each rule, so a viewer can show its meaning and next step. In `batch`, `--recursive` includes `*.json` files in subdirectories; `--include-paths` adds directory-relative POSIX paths to every output format. Batch input is bounded by `limits.max_batch_files` (default 256). Batch `human` output is a per-item status rollup and does not repeat finding labels. `diff-dir` accepts the same formats and options. A file is part of a batch directory when its name ends in `.json`, compared without case, on every platform; the same rule is used to fingerprint a saved project's batch directory, so a project and a batch over the same folder never disagree about which files belong to it. A saved batch with `--batch-recursive` fingerprints and copies JSON files in subdirectories, matching `batch --recursive`.
 
 A single-trace JSON report contains `contract_version`, `mode`, `status`, `summary`, and `violations`. Each finding has `code`, `message`, and `path`, plus `label`/`category` or `key`/`scope` when they apply. Reports never include the matched canary value.
 
@@ -325,11 +326,38 @@ The GitHub Actions workflow runs the suite on Windows, Linux, and macOS, install
 
 ## Explicit report files
 
-`validate`, `check`, `diff`, and `batch` accept `--output FILE`. Reports are fully rendered and privacy-checked before atomic UTF-8 replacement; stdout stays empty on successful file output. Outputs cannot alias inputs, and batch output must be outside the scanned directory. The parent directory must already exist. Exit codes retain their usual meaning, including regression reports written with exit 1.
+`validate`, `check`, `diff`, `diff-dir`, and `batch` accept `--output FILE`. Reports are fully rendered and privacy-checked before atomic UTF-8 replacement; stdout stays empty on successful file output. Outputs cannot alias inputs, and batch output must be outside the scanned directory. The parent directory must already exist. Exit codes retain their usual meaning, including regression reports written with exit 1.
 
 ## Compare many exports to a baseline
 
 `tracecanary batch --contract contract.json --baseline baseline.json --input-dir candidates --format junit --output regression.xml` checks every candidate against one passing synthetic baseline. Baseline input is validated before candidates; a failing baseline returns unresolved. Each candidate retains privacy and retained-field checks, and malformed candidates do not hide other results. A batch containing any unresolved item returns 2; otherwise any regression returns 1. The same size, nesting, count, redaction, and path-opt-in rules apply.
+
+## Compare two directories
+
+Use `diff-dir` when each export has its own baseline, for example the same test corpus exported by two collector versions:
+
+```text
+tracecanary diff-dir --contract contract.json --baseline-dir before --candidate-dir after --include-paths --output report.html
+```
+
+Files are paired by name, and by relative path with `--recursive`. Each pair gets the same comparison as `diff`. A file that is in only one directory is `TC007` and makes the result unresolved (2), so an incomplete export cannot pass. The file limit of the contract applies to all names together.
+
+## Match spans, not totals
+
+The default comparison counts each required field over the whole export. The total stays the same when a field moves from one span to another, and the comparison passes. Add `comparison_mode` to the contract to match each baseline span by its `traceId` and `spanId`:
+
+```json
+{
+  "comparison_mode": "span_identity",
+  "required_retained_fields": [
+    {"scope": "span", "key": "http.request.method", "preserve_value": true}
+  ]
+}
+```
+
+These are only the two keys that change. A baseline span that is gone is `TC008`, a matched span that lost a required field is `TC005`, and with `preserve_value` a changed value is `TC009`. New spans are permitted. Reports give locations and counts, never an identifier or a value.
+
+Both exports must come from the same synthetic traces, with their identifiers. If a span has no usable identifier, the result is unresolved (`TC903`). The setting belongs to the contract, so `diff`, `diff-dir`, `batch --baseline`, campaigns and the desktop app all follow it. The [identity retention example](examples/identity-retention/README.md) shows a regression that totals miss, and the [specification](docs/SPECIFICATIONS.md#span-matching) has the exact rules.
 
 ## Inspect coverage
 

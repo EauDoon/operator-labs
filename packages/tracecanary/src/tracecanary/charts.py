@@ -102,7 +102,7 @@ def _finding_figure(report: dict[str, Any]) -> Figure | None:
     if len(counts) < 2:
         return None
     return _bars("Findings by code", "Each code is explained below, with a next step.",
-                 [(code, [("limit" if code in {"TC006", "TC900", "TC901", "TC902"} else "fail", float(count))], str(count))
+                 [(code, [("limit" if code in {"TC006", "TC007", "TC900", "TC901", "TC902", "TC903"} else "fail", float(count))], str(count))
                   for code, count in sorted(counts.items())])
 
 

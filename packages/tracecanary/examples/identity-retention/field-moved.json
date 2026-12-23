@@ -1,0 +1,43 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fictional"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "spans": [
+            {
+              "traceId": "1234567890abcdef1234567890abcdef",
+              "spanId": "1234567890abcdef",
+              "name": "synthetic operation",
+              "attributes": [],
+              "events": []
+            },
+            {
+              "traceId": "1234567890abcdef1234567890abcdef",
+              "spanId": "fedcba0987654321",
+              "name": "synthetic operation",
+              "attributes": [
+                {
+                  "key": "http.request.method",
+                  "value": {
+                    "stringValue": "fictional"
+                  }
+                }
+              ],
+              "events": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

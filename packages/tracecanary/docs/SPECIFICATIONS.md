@@ -6,7 +6,9 @@ The supported contract version is `tracecanary/v1`; the supported semantic-conve
 
 OpenTelemetry describes its GenAI semantic conventions as Development. TraceCanary pins this reviewed snapshot and checks only a narrow reviewed subset: OTLP JSON resource, instrumentation-scope, span, event, and link attributes used by its explicit contract. It does not implement the full semantic-convention registry. See the official [semantic conventions documentation](https://opentelemetry.io/docs/specs/semconv/) and [GenAI attribute registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/).
 
-`canaries` is a non-empty list of unique objects with `label`, `category`, and `value`. The values are exact string sentinels. `forbidden_attribute_keys`, `forbidden_attribute_key_prefixes`, and `forbidden_path_prefixes` are optional unique string lists. Path prefixes use RFC 6901-style segments and allow `*` for one segment. `required_retained_fields` is a list of unique `{scope, key}` entries, where scope is `resource`, `scope`, `span`, `event`, or `link`.
+`canaries` is a non-empty list of unique objects with `label`, `category`, and `value`. The values are exact string sentinels. `forbidden_attribute_keys`, `forbidden_attribute_key_prefixes`, and `forbidden_path_prefixes` are optional unique string lists. Path prefixes use RFC 6901-style segments and allow `*` for one segment. `required_retained_fields` is a list of unique `{scope, key}` entries, where scope is `resource`, `scope`, `span`, `event`, or `link`. An entry may add `preserve_value` (default `false`), which requires `comparison_mode` `span_identity`.
+
+`comparison_mode` selects how `diff`, `diff-dir`, `batch --baseline` and campaigns compare a candidate with its baseline. It is `aggregate` (the default, one count for each required field over the whole export) or `span_identity` (each baseline span is matched and judged on its own). See [Span matching](#span-matching).
 
 `limits.max_input_bytes` defaults to 5,000,000 and must be from 1,024 through 50,000,000. `limits.max_nesting` defaults to 100 and must be from 2 through 1,000. `limits.max_batch_files` defaults to 256 and must be from 1 through 10,000; `batch` rejects a directory that contains more JSON files than this limit.
 
@@ -26,6 +28,9 @@ This structural subset accepts the fields necessary for the stated v1 checks. In
 | `TC004` | A contract-required operational field is absent. |
 | `TC005` | A candidate has fewer contract-required fields than a passing baseline. |
 | `TC006` | A batch item could not be validated, so that item is unresolved. |
+| `TC007` | A file of a directory comparison has no counterpart, so that item is unresolved. |
+| `TC008` | A baseline span is absent from the candidate (`span_identity` only). |
+| `TC009` | A matched span lost or changed a value that `preserve_value` protects. |
 | `TC010` | A retained field conflicts with a forbidden key or key prefix. |
 | `TC011` | A retained-field entity ratio is below the explicit minimum. |
 | `TC012` | A retained-field coverage rate decreased from the baseline. |
@@ -34,6 +39,7 @@ This structural subset accepts the fields necessary for the stated v1 checks. In
 | `TC900` | The baseline does not satisfy the contract, so comparison is unresolved. |
 | `TC901` | Coverage cannot be gated or compared because requirements or populations are absent, or a baseline is invalid. |
 | `TC902` | A positive control does not exercise a declared canary. |
+| `TC903` | Spans cannot be matched by identifier, so comparison is unresolved. |
 
 ## Report object
 
@@ -42,12 +48,12 @@ Library functions `check_trace` and `diff_traces` return the same JSON object th
 - `contract_version`: the pinned contract identifier.
 - `mode`: `validate`, `check`, `diff`, `batch`, `demo`, `starter`, `coverage`, `inspect-contract`, `coverage-gate`, `coverage-diff`, `retention-matrix`, `control-check`, `population-gate`, or `dropped-telemetry`. Contract review reports use `contract-review`, and campaign reports from the library use `campaign`. Desktop results and guidance also use `contract-save`, `campaign-compare`, `campaign-evidence`, `campaign-summary`, `project-open`, and `project-save`.
 - `status`: `pass`, `regression`, or `unresolved`.
-- `summary`: integer counters `canary_leaks` (TC001), `forbidden_attributes` (TC002), `forbidden_paths` (TC003), `missing_retained_fields` (TC004), `baseline_regressions` (TC005), and `total`. Other codes increment only `total`.
+- `summary`: integer counters `canary_leaks` (TC001), `forbidden_attributes` (TC002), `forbidden_paths` (TC003), `missing_retained_fields` (TC004), `baseline_regressions` (TC005, TC008 and TC009), and `total`. Other codes increment only `total`.
 - `violations`: findings ordered by code, path, label, and key.
 
 Each finding contains `code`, `message`, and `path`. Canary findings also include `label` and `category`. Forbidden-attribute and retained-field findings include `key` and `scope`. `path` is empty when a finding is not bound to a JSON location. Optional fields are omitted when they are absent or would expose a canary value.
 
-A batch JSON report contains `batch_version` (`tracecanary.batch/v1`), `contract_version`, `status`, and `items`. Each item has `id`, `status`, and a nested single-trace `report`. `--include-paths` adds `path` with a directory-relative POSIX path. Batch `human` output lists item ids and statuses only; HTML, SARIF and JUnit renderings are derived from the same item list. SARIF output lists a rule for each finding code with its title, meaning and next step.
+A batch JSON report contains `batch_version` (`tracecanary.batch/v1`), `contract_version`, `status`, and `items`. Each item has `id`, `status`, and a nested single-trace `report`. `--include-paths` adds `path` with a directory-relative POSIX path. Batch `human` output lists item ids and statuses, and quotes each path as a JSON string when `--include-paths` is set; HTML, SARIF and JUnit renderings are derived from the same item list. SARIF output lists a rule for each finding code with its title, meaning and next step.
 
 Every report also has an HTML rendering. It is built only from the report object, so it holds no more than the JSON does. The page is one file with no script and no external reference, and its title, labels and text are checked against the canary values like every other rendering. Tags and styles hold no report data and are not checked.
 
@@ -59,6 +65,21 @@ does not run the privacy or retention gate on an intentionally unsanitized input
 Coverage batches add `coverage_summary`; an optional minimum ratio applies per
 file, never to the aggregate. Structurally valid empty files can be counted as
 validated and unresolved together; only invalid files increment `excluded_items`.
+
+## Span matching
+
+With `comparison_mode` `span_identity`, `diff` matches spans by `(traceId, spanId)`, without case. The order of the arrays and the grouping into resources and scopes do not matter.
+
+- A baseline span that the candidate does not have is `TC008`. A new span is permitted, gets the normal privacy checks, and never makes up for a lost span or field.
+- `TC005` is a required field that a matched span carries fewer times than before. Event and link fields are counted within their span. Resource and scope fields are read from the resource and the scope that hold the span, and each loss is reported once for each candidate resource or scope.
+- `TC009` is a baseline value of a `preserve_value` field that the matched span no longer has. Values are compared as exported JSON: the OTLP type counts, the order of object keys does not. Several event or link values are compared as a multiset.
+- `TC903` makes the result unresolved: a span has a missing, empty or all-zero identifier, the baseline has no spans, or a baseline resource or scope holds a required field but no span.
+
+Finding paths start with `/baseline` or `/candidate`, and then give the JSON pointer in that file. Reports hold no identifier, span name or attribute value. The JSON report adds `comparison` with `mode` and `comparable`, and, when the spans could be matched, `baseline_spans`, `candidate_spans`, `matched_spans`, `removed_spans` and `added_spans`. Reports of `aggregate` contracts do not have this object. `inspect-contract`, campaign reports and saved summaries record `comparison_mode` and `preserve_value` only when the contract sets them. `campaign compare` refuses two summaries whose settings differ.
+
+## Directory comparison
+
+`diff-dir` pairs the files of `--baseline-dir` and `--candidate-dir` by relative name and runs `diff` on each pair. The result is a batch report, whose items have the mode `diff`. A name in only one directory is `TC007`, and a file that cannot be validated is `TC006`; both items are unresolved. The rules of `batch` for file names, symlinks, `--recursive` and the item status apply to both directories, and `limits.max_batch_files` bounds the union of the names. Two directories without any JSON file return `2`.
 
 ## GUI guidance codes
 

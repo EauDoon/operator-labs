@@ -214,6 +214,8 @@ def _details_html(report: dict[str, Any]) -> list[str]:
         rows = [("Canaries", item["canary_count"]), ("Forbidden keys", item["forbidden_key_count"]), ("Forbidden key prefixes", item["forbidden_key_prefix_count"]),
                 ("Forbidden path prefixes", item["forbidden_path_prefix_count"]), ("Required fields", len(item["required_fields"])),
                 ("Direct conflicts", len(item["retention_conflicts"]))]
+        if "comparison_mode" in item:
+            rows.append(("Fields that must keep their value", sum("preserve_value" in field for field in item["required_fields"])))
         parts.append(_section("What the contract checks", _table(("Rule", "Count"), rows),
                               _table(("Limit", "Value"), [(name.replace("_", " "), value) for name, value in item["limits"].items()])))
     if "retention_matrix" in report:
@@ -223,6 +225,11 @@ def _details_html(report: dict[str, Any]) -> list[str]:
         rows = [(field["id"], field["scope"], f"{field['baseline_present']} of {field['baseline_entities']}", f"{field['candidate_present']} of {field['candidate_entities']}", field["rate_delta"])
                 for field in report["coverage_diff"]["fields"]]
         parts.append(_section("Exact rates", _table(("Required field", "Scope", "Baseline", "Candidate", "Change in rate"), rows)))
+    if "comparison" in report and report["comparison"]["comparable"]:
+        item = report["comparison"]
+        rows = [(name, item[key]) for name, key in (("In the baseline", "baseline_spans"), ("In the candidate", "candidate_spans"),
+                                                    ("Matched", "matched_spans"), ("Removed", "removed_spans"), ("Added", "added_spans"))]
+        parts.append(_section("Span matching", _table(("Spans", "Count"), rows)))
     if "dropped_telemetry" in report:
         parts.append(_section("Declared drop counters", _table(("Scope", "Attributes", "Events", "Links"),
                                                                 [(item["scope"], item["attributes"], item["events"], item["links"]) for item in report["dropped_telemetry"]["scopes"]])))
