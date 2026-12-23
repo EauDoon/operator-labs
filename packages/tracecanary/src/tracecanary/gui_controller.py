@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,7 @@ from tracecanary.contract import (
 )
 from tracecanary.coverage import coverage_report
 from tracecanary.fixture import bundle, write_bundle
+from tracecanary.html_report import render_html
 from tracecanary.output import protect_inputs, write_report
 from tracecanary.project import (
     _copy_project_input,
@@ -60,7 +61,6 @@ from tracecanary.report import (
     Violation,
     build_report,
     ensure_text_values_absent,
-    ensure_values_absent,
     render_batch_human,
     render_human,
     render_json,
@@ -93,6 +93,8 @@ class GuiResult:
     input_dir: Path | None = None
     mode: str | None = None
     project_paths: ProjectPaths | None = None
+    # The HTML page, or "" when there is no report to show or it was withheld.
+    page: str = ""
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,7 @@ class StarterPaths:
     sparse: Path
     invalid: Path
     batch_dir: Path
+    control: Path
 
 
 @dataclass(frozen=True)
@@ -120,6 +123,27 @@ class ProjectPaths:
     coverage: tuple[str, str, int | None]
     # The saved batch per-file threshold; None when the project saved none.
     batch_minimum_ratio: str | None = None
+
+
+def result_report(result: GuiResult) -> dict[str, Any] | None:
+    """The value-free report object behind a result, or None for plain messages."""
+    try:
+        report = json.loads(result.json)
+    except ValueError:
+        return None
+    known = isinstance(report, dict) and ("violations" in report or {"batch_version", "campaign_version", "comparison_version"} & set(report))
+    return report if known else None
+
+
+def with_page(result: GuiResult, protected: tuple[str, ...] = ()) -> GuiResult:
+    """Add the HTML page, unless a protected canary value occurs in its text."""
+    report = result_report(result)
+    if report is None:
+        return result
+    try:
+        return replace(result, page=render_html(report, protected))
+    except UnsafeReportError:
+        return result
 
 
 class TraceCanaryController:
@@ -142,8 +166,8 @@ class TraceCanaryController:
         except (ContractError, InputError, OSError, ValueError) as exc:
             return self._guidance("contract-review", GUI001, f"The contract could not be reviewed. ({exc})")
         status = report["status"]
-        return GuiResult(status, _exit_code(status), human, json_text,
-                         None, (Path(contract_path),), None, "contract-review")
+        return with_page(GuiResult(status, _exit_code(status), human, json_text,
+                                   None, (Path(contract_path),), None, "contract-review"), draft_canary_values(raw))
 
     def contract_template_text(self) -> str:
         """A minimal valid synthetic contract for the editor draft."""
@@ -176,7 +200,7 @@ class TraceCanaryController:
             return self._guidance("contract-save", GUI001, f"The contract could not be saved. ({exc})")
         report = build_report("tracecanary/v1", "pass", [], mode="contract-save")
         human = f"Contract saved to {target}. This file contains canary configuration, unlike value-free report exports."
-        return GuiResult("pass", EXIT_PASS, human, render_json(report), None, (), None, "contract-save")
+        return with_page(GuiResult("pass", EXIT_PASS, human, render_json(report), None, (), None, "contract-save"))
 
     def validate_draft_text(self, text: str) -> dict:
         """Validate a contract draft strictly; raises ContractError on failure."""
@@ -187,7 +211,7 @@ class TraceCanaryController:
         guidance = self._require("validate", (contract_path, GUI001, "Select a contract JSON file before validating."))
         if guidance is not None:
             return guidance
-        return self._run("validate", lambda: self._validate(Path(contract_path)), inputs=(Path(contract_path),))
+        return self._run("validate", lambda contract: build_report(contract.contract_version, "pass", [], mode="validate"), contract_path=contract_path)
 
     def check(self, contract_path: str | Path, input_path: str | Path) -> GuiResult:
         guidance = self._require(
@@ -199,8 +223,8 @@ class TraceCanaryController:
             return guidance
         return self._run(
             "check",
-            lambda: self._check(Path(contract_path), Path(input_path)),
-            inputs=(Path(contract_path), Path(input_path)),
+            lambda contract: check_trace(contract, self._load_trace(input_path, contract), mode="check"),
+            contract_path=contract_path, inputs=(input_path,),
         )
 
     def coverage(self, contract_path: str | Path, input_path: str | Path) -> GuiResult:
@@ -213,13 +237,9 @@ class TraceCanaryController:
             return guidance
         return self._run(
             "coverage",
-            lambda: self._coverage(Path(contract_path), Path(input_path)),
-            inputs=(Path(contract_path), Path(input_path)),
+            lambda contract: coverage_report(contract, self._load_trace(input_path, contract)),
+            contract_path=contract_path, inputs=(input_path,),
         )
-
-    def _coverage(self, contract_path: Path, input_path: Path) -> Report:
-        contract = load_contract(contract_path)
-        return coverage_report(contract, self._load_trace(input_path, contract))
 
     def diff(self, contract_path: str | Path, baseline_path: str | Path, candidate_path: str | Path) -> GuiResult:
         guidance = self._require(
@@ -232,13 +252,13 @@ class TraceCanaryController:
             return guidance
         return self._run(
             "diff",
-            lambda: self._diff(Path(contract_path), Path(baseline_path), Path(candidate_path)),
-            inputs=(Path(contract_path), Path(baseline_path), Path(candidate_path)),
+            lambda contract: diff_traces(contract, self._load_trace(baseline_path, contract), self._load_trace(candidate_path, contract)),
+            contract_path=contract_path, inputs=(baseline_path, candidate_path),
         )
 
     def built_in_demo(self) -> GuiResult:
         """Check a safe synthetic trace entirely in memory, with no file writes."""
-        return self._run("demo", self._demo)
+        return self._run("demo", lambda _contract: self._demo())
 
     def create_starter_files(self, destination: str | Path) -> GuiResult:
         """Write the explicit synthetic starter bundle and return its useful paths."""
@@ -254,10 +274,11 @@ class TraceCanaryController:
             sparse=directory / "sparse-retention.json",
             invalid=directory / "invalid-export.json",
             batch_dir=directory,
+            control=directory / "positive-control.json",
         )
         return self._run(
             "starter",
-            lambda: self._create_starter(directory),
+            lambda _contract: self._create_starter(directory),
             starter_paths=paths,
             failure_code=GUI006,
             failure_message="The selected destination must be an empty directory for synthetic starter files.",
@@ -268,7 +289,7 @@ class TraceCanaryController:
         guidance = self._require("inspect-contract", (contract_path, GUI001, "Select a contract JSON file before inspecting it."))
         if guidance is not None:
             return guidance
-        return self._run("inspect-contract", lambda: inspect_contract(load_contract(Path(contract_path))), inputs=(Path(contract_path),))
+        return self._run("inspect-contract", inspect_contract, contract_path=contract_path)
 
     def control_check(self, contract_path: str | Path, input_path: str | Path) -> GuiResult:
         """Verify the unsanitized synthetic positive control exercises every canary.
@@ -284,8 +305,8 @@ class TraceCanaryController:
             return guidance
         return self._run(
             "control-check",
-            self._trace_operation(contract_path, input_path, control_check),
-            inputs=(Path(contract_path), Path(input_path)),
+            lambda contract: control_check(contract, self._load_trace(input_path, contract)),
+            contract_path=contract_path, inputs=(input_path,),
         )
 
     def population_gate(self, contract_path: str | Path, input_path: str | Path, scope: str, minimum_text: str) -> GuiResult:
@@ -302,8 +323,8 @@ class TraceCanaryController:
             return self._guidance("population-gate", GUI007, "The population minimum must be a whole number.")
         return self._run(
             "population-gate",
-            lambda: population_gate(*self._contract_trace(contract_path, input_path), scope.strip(), minimum),
-            inputs=(Path(contract_path), Path(input_path)),
+            lambda contract: population_gate(contract, self._load_trace(input_path, contract), scope.strip(), minimum),
+            contract_path=contract_path, inputs=(input_path,),
         )
 
     def dropped_telemetry(self, contract_path: str | Path, input_path: str | Path, require_zero: bool) -> GuiResult:
@@ -316,8 +337,8 @@ class TraceCanaryController:
             return guidance
         return self._run(
             "dropped-telemetry",
-            lambda: dropped_telemetry(*self._contract_trace(contract_path, input_path), require_zero=require_zero),
-            inputs=(Path(contract_path), Path(input_path)),
+            lambda contract: dropped_telemetry(contract, self._load_trace(input_path, contract), require_zero=require_zero),
+            contract_path=contract_path, inputs=(input_path,),
         )
 
     def retention_matrix(self, contract_path: str | Path, input_path: str | Path) -> GuiResult:
@@ -331,8 +352,8 @@ class TraceCanaryController:
             return guidance
         return self._run(
             "retention-matrix",
-            self._trace_operation(contract_path, input_path, retention_matrix),
-            inputs=(Path(contract_path), Path(input_path)),
+            lambda contract: retention_matrix(contract, self._load_trace(input_path, contract)),
+            contract_path=contract_path, inputs=(input_path,),
         )
 
     def coverage_gate(self, contract_path: str | Path, input_path: str | Path, minimum_ratio: str) -> GuiResult:
@@ -346,8 +367,8 @@ class TraceCanaryController:
             return guidance
         return self._run(
             "coverage-gate",
-            lambda: coverage_gate(*self._contract_trace(contract_path, input_path), minimum_ratio.strip()),
-            inputs=(Path(contract_path), Path(input_path)),
+            lambda contract: coverage_gate(contract, self._load_trace(input_path, contract), minimum_ratio.strip()),
+            contract_path=contract_path, inputs=(input_path,),
         )
 
     def coverage_diff(self, contract_path: str | Path, baseline_path: str | Path, candidate_path: str | Path) -> GuiResult:
@@ -361,8 +382,8 @@ class TraceCanaryController:
             return guidance
         return self._run(
             "coverage-diff",
-            self._pair_operation(contract_path, baseline_path, candidate_path, coverage_diff),
-            inputs=(Path(contract_path), Path(baseline_path), Path(candidate_path)),
+            lambda contract: coverage_diff(contract, self._load_trace(baseline_path, contract), self._load_trace(candidate_path, contract)),
+            contract_path=contract_path, inputs=(baseline_path, candidate_path),
         )
 
     def batch(self, contract_path: str | Path, input_dir: str | Path, *, recursive: bool = False, include_paths: bool = False, baseline_path: str | Path | None = None, population_scope: str | None = None, population_minimum: int | None = None) -> GuiResult:
@@ -374,12 +395,16 @@ class TraceCanaryController:
         )
         if guidance is not None:
             return guidance
-        return self._run_batch_op(
+        baseline = baseline_path if baseline_path is not None and str(baseline_path).strip() else None
+        return self._run(
             "batch",
-            lambda: self._batch(Path(contract_path), Path(input_dir), recursive, include_paths, baseline_path, population_scope, population_minimum),
-            contract_path=Path(contract_path),
-            input_dir=Path(input_dir),
-            baseline_path=None if baseline_path is None else Path(baseline_path),
+            lambda contract: run_batch(
+                contract, Path(input_dir), recursive, include_paths,
+                None if baseline is None else self._load_trace(baseline, contract),
+                population_scope=population_scope, population_minimum=population_minimum),
+            contract_path=contract_path,
+            inputs=() if baseline is None else (baseline,),
+            input_dir=input_dir,
         )
 
     def coverage_batch(self, contract_path: str | Path, input_dir: str | Path, *, recursive: bool = False, include_paths: bool = False, minimum_ratio: str | None = None, population_scope: str | None = None, population_minimum: int | None = None) -> GuiResult:
@@ -391,20 +416,13 @@ class TraceCanaryController:
         )
         if guidance is not None:
             return guidance
-        return self._run_batch_op(
+        return self._run(
             "coverage-batch",
-            lambda: run_batch(load_contract(Path(contract_path)), Path(input_dir), recursive, include_paths, None, coverage=True, minimum_ratio=minimum_ratio,
+            lambda contract: run_batch(contract, Path(input_dir), recursive, include_paths, None, coverage=True, minimum_ratio=minimum_ratio,
                               population_scope=population_scope, population_minimum=population_minimum),
-            contract_path=Path(contract_path),
-            input_dir=Path(input_dir),
-            baseline_path=None,
+            contract_path=contract_path,
+            input_dir=input_dir,
         )
-
-    def _batch(self, contract_path: Path, input_dir: Path, recursive: bool, include_paths: bool, baseline_path: str | Path | None, population_scope: str | None = None, population_minimum: int | None = None) -> BatchReport:
-        contract = load_contract(contract_path)
-        baseline = self._load_trace(Path(baseline_path), contract) if baseline_path is not None and str(baseline_path).strip() else None
-        return run_batch(contract, input_dir, recursive, include_paths, baseline,
-                         population_scope=population_scope, population_minimum=population_minimum)
 
     def open_project(self, path: str | Path) -> GuiResult:
         """Load a saved project: report selection statuses without implying old results apply."""
@@ -545,9 +563,9 @@ class TraceCanaryController:
             raise
         report = build_report("tracecanary/v1", "pass", [], mode="project-save")
         human = f"TraceCanary project {project_id} saved to {project_dir / 'tracecanary.project.json'}\n"
-        return GuiResult("pass", EXIT_PASS, human, render_json(report), None, (), None, "project-save",
-                         ProjectPaths(project_dir / "inputs" / Path(contract_path).name, None, None, None, None,
-                                      (minimum_ratio or "", population_scope or "", population_minimum)))
+        return with_page(GuiResult("pass", EXIT_PASS, human, render_json(report), None, (), None, "project-save",
+                                   ProjectPaths(project_dir / "inputs" / Path(contract_path).name, None, None, None, None,
+                                                (minimum_ratio or "", population_scope or "", population_minimum))))
 
     def run_campaign_selections(
         self,
@@ -590,8 +608,10 @@ class TraceCanaryController:
             if path not in inputs:
                 inputs.append(path)
 
-        def operation() -> tuple[dict[str, Any], str, str]:
+        protected: tuple[str, ...] = ()
+        try:
             contract = load_contract(Path(contract_path))
+            protected = tuple(canary.value for canary in contract.canaries)
             control_payload = self._load_trace(Path(control_path), contract) if control_path and str(control_path).strip() else None
             baseline_payload = self._load_trace(Path(baseline_path), contract) if baseline_path and str(baseline_path).strip() else None
             candidates = [(path.name, path) for path in candidate_paths]
@@ -612,18 +632,14 @@ class TraceCanaryController:
             # fixed wording of their own, so they are checked as emitted.
             human = render_campaign_human(campaign)
             json_text = render_json(campaign)
-            ensure_text_values_absent(human + json_text, tuple(canary.value for canary in contract.canaries))
-            return campaign, human, json_text
-
-        try:
-            campaign, human, json_text = operation()
+            ensure_text_values_absent(human + json_text, protected)
         except UnsafeReportError:
             return GuiResult("unresolved", EXIT_UNRESOLVED, "", "", None, tuple(inputs), input_dir, "campaign")
         except (ContractError, InputError, OtlpError, OSError, ValueError) as exc:
-            return self._guidance("campaign", GUI005, f"The campaign could not run. ({exc})")
+            return self._guidance("campaign", GUI005, f"The campaign could not run. ({exc})", protected)
         status = campaign["status"]
-        return GuiResult(status, _exit_code(status), human, json_text,
-                         None, tuple(inputs), input_dir, "campaign")
+        return with_page(GuiResult(status, _exit_code(status), human, json_text,
+                                   None, tuple(inputs), input_dir, "campaign"), protected)
 
     def campaign_population_minimum(self, minimum_text: str, *, mode: str = "campaign") -> tuple[int | None, GuiResult | None]:
         """Parse the campaign's population minimum from the survival-tab entry.
@@ -671,20 +687,6 @@ class TraceCanaryController:
         except (InputError, OSError, ValueError) as exc:
             return self._guidance("campaign-evidence", GUI005, f"The evidence could not be saved. ({exc})")
 
-    def _validate(self, contract_path: Path) -> Report:
-        contract = load_contract(contract_path)
-        report = build_report(contract.contract_version, "pass", [], mode="validate")
-        ensure_values_absent(report, tuple(canary.value for canary in contract.canaries))
-        return report
-
-    def _check(self, contract_path: Path, input_path: Path) -> Report:
-        contract = load_contract(contract_path)
-        return check_trace(contract, self._load_trace(input_path, contract), mode="check")
-
-    def _diff(self, contract_path: Path, baseline_path: Path, candidate_path: Path) -> Report:
-        contract = load_contract(contract_path)
-        return diff_traces(contract, self._load_trace(baseline_path, contract), self._load_trace(candidate_path, contract))
-
     def _demo(self) -> Report:
         fixtures = bundle()
         contract = parse_contract(fixtures["contract.json"])
@@ -725,8 +727,8 @@ class TraceCanaryController:
             comparison = compare_summaries_engine(baseline_summary, candidate_summary)
         except (InputError, OSError, ValueError) as exc:
             return self._guidance("campaign-compare", GUI005, f"The comparison could not run. ({exc})")
-        return GuiResult("pass", EXIT_PASS, render_comparison_human(comparison), render_json(comparison), None,
-                         (Path(baseline_path), Path(candidate_path)), None, "campaign-compare")
+        return with_page(GuiResult("pass", EXIT_PASS, render_comparison_human(comparison), render_json(comparison), None,
+                                   (Path(baseline_path), Path(candidate_path)), None, "campaign-compare"))
 
     @staticmethod
     def _create_starter(destination: Path) -> Report:
@@ -734,30 +736,10 @@ class TraceCanaryController:
         return build_report("tracecanary/v1", "pass", [], mode="starter")
 
     @staticmethod
-    def _load_trace(path: Path, contract: Contract) -> dict[str, Any]:
-        payload = load_json(path, max_bytes=contract.max_input_bytes, max_depth=contract.max_nesting)
+    def _load_trace(path: str | Path, contract: Contract) -> dict[str, Any]:
+        payload = load_json(Path(path), max_bytes=contract.max_input_bytes, max_depth=contract.max_nesting)
         validate_trace(payload)
         return payload
-
-    def _contract_trace(self, contract_path: str | Path, input_path: str | Path) -> tuple[Contract, dict[str, Any]]:
-        contract = load_contract(Path(contract_path))
-        return contract, self._load_trace(Path(input_path), contract)
-
-    def _trace_operation(self, contract_path: str | Path, input_path: str | Path, analysis) -> Callable[[], Report]:
-        def operation() -> Report:
-            contract, trace = self._contract_trace(contract_path, input_path)
-            return analysis(contract, trace)
-
-        return operation
-
-    def _pair_operation(self, contract_path: str | Path, baseline_path: str | Path, candidate_path: str | Path, analysis) -> Callable[[], Report]:
-        def operation() -> Report:
-            contract = load_contract(Path(contract_path))
-            baseline = self._load_trace(Path(baseline_path), contract)
-            candidate = self._load_trace(Path(candidate_path), contract)
-            return analysis(contract, baseline, candidate)
-
-        return operation
 
     def _require(self, mode: str, *selections: tuple[str | Path, str, str]) -> GuiResult | None:
         for value, code, message in selections:
@@ -768,60 +750,38 @@ class TraceCanaryController:
     def _run(
         self,
         mode: str,
-        operation: Callable[[], Report],
+        operation: Callable[[Any], Report | BatchReport],
         *,
+        contract_path: str | Path | None = None,
+        inputs: tuple[str | Path, ...] = (),
+        input_dir: str | Path | None = None,
         starter_paths: StarterPaths | None = None,
-        inputs: tuple[Path, ...] = (),
         failure_code: str = GUI005,
-        failure_message: str = "The selected files could not be analyzed. Check that they are readable supported JSON files.",
+        failure_message: str = "",
     ) -> GuiResult:
+        """Load the contract once, run the operation on it, and check every rendering against it."""
+        directory = Path(input_dir) if input_dir is not None else None
+        tracked = tuple(Path(path) for path in (() if contract_path is None else (contract_path,)) + inputs)
+        if not failure_message:
+            failure_message = (
+                "The selected files could not be analyzed. Check that they are readable supported JSON files." if directory is None else
+                "The selected batch directory could not be analyzed. Check that it is a readable directory of supported JSON files.")
+        protected: tuple[str, ...] = ()
         try:
-            report = operation()
+            contract = load_contract(Path(contract_path)) if contract_path is not None else None
+            if contract is not None:
+                protected = tuple(canary.value for canary in contract.canaries)
+            report = operation(contract)
+            human = render_batch_human(report) if "items" in report else render_human(report)
+            json_text = render_json(report)
+            ensure_text_values_absent(human, protected)
+            ensure_text_values_absent(json_text, protected)
         except UnsafeReportError:
-            return GuiResult("unresolved", EXIT_UNRESOLVED, "", "", mode=mode)
+            return GuiResult("unresolved", EXIT_UNRESOLVED, "", "", inputs=tracked, input_dir=directory, mode=mode)
         except (ContractError, InputError, OtlpError, OSError, ValueError) as exc:
-            return self._guidance(mode, failure_code, self._failure_text(failure_message, exc))
+            return self._guidance(mode, failure_code, self._failure_text(failure_message, exc), protected)
         status = report["status"]
-        return GuiResult(
-            status,
-            _exit_code(status),
-            render_human(report),
-            render_json(report),
-            starter_paths,
-            inputs,
-            None,
-            mode,
-        )
-
-    def _run_batch_op(
-        self,
-        mode: str,
-        operation: Callable[[], BatchReport],
-        *,
-        contract_path: Path,
-        input_dir: Path,
-        baseline_path: Path | None = None,
-        failure_code: str = GUI005,
-        failure_message: str = "The selected batch directory could not be analyzed. Check that it is a readable directory of supported JSON files.",
-    ) -> GuiResult:
-        inputs: tuple[Path, ...] = (contract_path,) + ((baseline_path,) if baseline_path is not None else ())
-        try:
-            report = operation()
-        except UnsafeReportError:
-            return GuiResult("unresolved", EXIT_UNRESOLVED, "", "", inputs=inputs, input_dir=input_dir, mode=mode)
-        except (ContractError, InputError, OtlpError, OSError, ValueError) as exc:
-            return self._guidance(mode, failure_code, self._failure_text(failure_message, exc))
-        status = report["status"]
-        return GuiResult(
-            status,
-            _exit_code(status),
-            render_batch_human(report),
-            render_json(report),
-            None,
-            inputs,
-            input_dir,
-            mode,
-        )
+        return with_page(GuiResult(status, _exit_code(status), human, json_text, starter_paths, tracked, directory, mode), protected)
 
     @staticmethod
     def _failure_text(default: str, exc: BaseException) -> str:
@@ -830,9 +790,14 @@ class TraceCanaryController:
         return f"{default} ({detail})" if detail and detail != default else default
 
     @staticmethod
-    def _guidance(mode: str, code: str, message: str) -> GuiResult:
+    def _guidance(mode: str, code: str, message: str, protected: tuple[str, ...] = ()) -> GuiResult:
         report = build_report("tracecanary/v1", "unresolved", [Violation(code, "", message)], mode=mode)
-        return GuiResult("unresolved", EXIT_UNRESOLVED, render_human(report), render_json(report))
+        human, json_text = render_human(report), render_json(report)
+        try:
+            ensure_text_values_absent(human + json_text, protected)
+        except UnsafeReportError:
+            return GuiResult("unresolved", EXIT_UNRESOLVED, "", "", mode=mode)
+        return with_page(GuiResult("unresolved", EXIT_UNRESOLVED, human, json_text), protected)
 
 
 def whole_number(text: object, *, signed: bool = True) -> int | None:

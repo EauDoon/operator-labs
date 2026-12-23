@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from tracecanary import __version__
 from tracecanary.canonical import canonical_json
+from tracecanary.findings import FINDINGS
 
 Status = Literal["pass", "regression", "unresolved"]
 ReportMode = Literal["validate", "check", "diff", "batch", "demo", "starter", "coverage", "inspect-contract", "coverage-gate", "coverage-diff", "retention-matrix", "control-check", "population-gate", "dropped-telemetry", "contract-review", "contract-save", "campaign", "campaign-compare", "campaign-evidence", "campaign-summary", "project-open", "project-save"]
@@ -256,9 +257,24 @@ def render_sarif(batch: BatchReport) -> str:
             "informationUri": "https://github.com/EauDoon/operator-labs/tree/main/packages/tracecanary",
             "version": __version__,
             "semanticVersion": __version__,
+            "rules": [_sarif_rule(code) for code in sorted({result["ruleId"] for result in results})],
         }}, "results": results}],
     }
     return canonical_json(payload)
+
+
+def _sarif_rule(code: str) -> dict[str, Any]:
+    """Describe a rule so code-scanning views can show its meaning and next step."""
+    known = FINDINGS.get(code)
+    if known is None:
+        return {"id": code}
+    return {
+        "id": code,
+        "name": "".join(word.capitalize() for word in known.title.replace("-", " ").split()),
+        "shortDescription": {"text": known.title},
+        "fullDescription": {"text": known.meaning},
+        "help": {"text": known.next_step},
+    }
 
 
 def render_junit(batch: BatchReport) -> str:

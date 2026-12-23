@@ -1,7 +1,9 @@
 name: TraceCanary CI
 
 on:
+  # Branch pushes are covered by pull_request; running both doubles the macOS queue.
   push:
+    branches: [main]
     paths:
       - "packages/tracecanary/**"
       - ".github/workflows/tracecanary.yml"
@@ -37,6 +39,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m unittest discover -s tests -v
+      - name: Test the desktop window on a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a python -c "import tkinter; tkinter.Tk().destroy()"
+          xvfb-run -a python -m unittest discover -s tests -p "test_gui*.py" -v
       - run: python -m compileall -q src
       - run: python -c "from pathlib import Path; import shutil; source=Path('.').resolve(); target=Path(r'${{ runner.temp }}') / 'tracecanary-source'; shutil.copytree(source, target, ignore=shutil.ignore_patterns('.git', 'build', '*.egg-info', '__pycache__', '*.pyc'))"
       - run: python -m pip install --disable-pip-version-check --no-deps "setuptools==83.0.0"
@@ -114,3 +121,53 @@ jobs:
           Copy-Item -LiteralPath $safe -Destination (Join-Path $corpus "safe.json")
           tracecanary coverage-batch --contract $contract --input-dir $corpus --format json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  action:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        container: ["", "python:3.13-slim"]
+    container: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create a clean and a leaking directory of synthetic exports
+        run: |
+          mkdir -p action-test/clean action-test/leaking
+          PYTHONPATH=packages/tracecanary/src python3 -m tracecanary fixture create --output action-test/fixture
+          cp action-test/fixture/safe-export.json action-test/clean/
+          cp action-test/fixture/safe-export.json action-test/fixture/leaked-prompt.json action-test/leaking/
+      - id: clean
+        uses: ./packages/tracecanary
+        with:
+          contract: action-test/fixture/contract.json
+          input-dir: action-test/clean
+          report-dir: action-test/clean-report
+      - id: leaking
+        continue-on-error: true
+        uses: ./packages/tracecanary
+        with:
+          contract: action-test/fixture/contract.json
+          input-dir: action-test/leaking
+          baseline: action-test/fixture/safe-export.json
+          report-dir: action-test/leaking-report
+      - name: Check the results of both runs
+        env:
+          CLEAN: ${{ steps.clean.outputs.status }}
+          LEAKING: ${{ steps.leaking.outputs.status }}
+          LEAKING_OUTCOME: ${{ steps.leaking.outcome }}
+          HTML: ${{ steps.leaking.outputs.html }}
+          SARIF: ${{ steps.leaking.outputs.sarif }}
+        run: |
+          test "$CLEAN" = pass
+          test "$LEAKING" = regression
+          test "$LEAKING_OUTCOME" = failure
+          grep -q "1 of 2 files passed" "$HTML"
+          grep -q '"ruleId":"TC001"' "$SARIF"

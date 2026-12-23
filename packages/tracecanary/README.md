@@ -6,6 +6,14 @@ It is a deterministic offline checker for OTLP trace attributes. It searches for
 
 TraceCanary uses only the Python standard library at runtime. It has no network client, credentials, telemetry, account requirement, or production-data fixture.
 
+![The HTML report of a batch check. The headline says how many files passed, and charts show the files by result and the findings by code.](https://raw.githubusercontent.com/EauDoon/operator-labs/main/packages/tracecanary/.github/assets/html-report.png)
+
+One command checks a directory and writes that page. Each finding comes with its meaning and a next step. The page is a single file with no script and no external reference, and it never contains a matched canary value:
+
+```text
+tracecanary batch --contract contract.json --input-dir exports --output report.html
+```
+
 ![Flow diagram showing a pinned privacy contract applied to baseline and candidate trace exports, producing pass, regression, or unresolved reports.](https://raw.githubusercontent.com/EauDoon/operator-labs/main/packages/tracecanary/.github/assets/project-overview.svg)
 
 ## Scope
@@ -17,8 +25,9 @@ Supported in this release:
 - Forbidden attribute keys, key prefixes, and wildcard JSON-pointer path prefixes.
 - Required fields at resource, instrumentation-scope, span, span-event, and span-link scope (contract scopes `resource`, `scope`, `span`, `event`, `link`).
 - Baseline-to-candidate retained-field count comparison.
-- Stable JSON and human-readable reports.
-- Bounded directory checks with deterministic JSON, SARIF, and JUnit output.
+- Stable JSON, HTML and human-readable reports.
+- Bounded directory checks with deterministic JSON, HTML, SARIF, and JUnit output.
+- A GitHub Action that checks a directory of exports on each change.
 
 Not supported:
 
@@ -26,55 +35,6 @@ Not supported:
 - Generic secret or PII discovery.
 - Real production traces or a privacy-law compliance determination.
 - A claim that no sensitive data can leak.
-
-## Desktop GUI
-
-Install a local checkout before starting the desktop interface:
-
-```text
-python -m pip install .
-```
-
-Then run:
-
-```text
-tracecanary-gui
-```
-
-If the installed launcher is unavailable, use the module fallback:
-
-```text
-python -m tracecanary.gui
-```
-
-From a fresh checkout without installation, first expose `src` to Python, then use the fallback:
-
-```powershell
-$env:PYTHONPATH = "src"
-python -m tracecanary.gui
-```
-
-On POSIX shells, use `PYTHONPATH=src python -m tracecanary.gui`. From a checkout on Windows, double-click [TraceCanary.pyw](TraceCanary.pyw) instead. The desktop window is organized as seven keyboard-reachable tabs (`Ctrl+1` through `Ctrl+7`) around the questions an operator needs answered, with a shared result panel (human and JSON views plus `Save Report`, with find-in-report highlighting) underneath:
-
-1. **Files and Starters** — selectors for the contract, sanitized input trace, baseline, candidate, a batch directory, and the unsanitized positive control; `Run Built-in Demo` (an in-memory safe check), `Create Synthetic Starter Files...`, which writes the fictional bundle into an empty directory you choose and prepares the selectors, plus **Open Project...** and **Save Project As...** for saved local projects.
-2. **Is the Contract Usable?** — `Validate`, `Inspect Contract` (value-free check inventory, limits, and direct retention conflicts), `Review Contract` (conservative, actionable diagnostics), and `Edit Contract JSON...` (a transactional editor whose `Save Contract As...` is explicitly labeled as writing canary configuration).
-3. **Were Canaries Exercised?** — `Check Positive Control` verifies that the unsanitized synthetic positive control contains every declared canary. A control pass is displayed as `CONTROL PASS` and only confirms canary exercise; it is never a privacy pass. Run `Check` on the separately sanitized export afterwards.
-4. **Did the Candidate Leak?** — `Check Sanitized Export` (exact canary values, forbidden keys, forbidden path prefixes) and `Diff Baseline vs Candidate`.
-5. **Did Telemetry Survive?** — `Coverage`, `Retention Matrix` (value-free structural pointers), `Dropped Telemetry` with an optional explicit zero gate, the `Coverage Gate` (explicit per-field retained-field ratio with population denominators; empty or invalid required populations stay unresolved), the `Population Gate`, and `Coverage Diff` (exact rates with both denominators; a decrease is a regression).
-6. **Batch Directories** — `Run Batch Check` over the selected directory (bounded enumeration, no symlinked files, per-file results, unresolved precedence, optional baseline comparison, opt-in paths) and `Run Coverage Batch` (aggregate sums with an optional exact per-file ratio gate), both in bounded background execution.
-7. **Regression Campaign** — one bounded pass over the current selections with separate phase meanings (contract, control, baseline, candidates, batch, coverage thresholds); `Save Summary As...` for the value-free summary, `Save Evidence As...` for the value-free evidence document, and `Compare Saved Summaries...` with strict compatibility checks.
-
-Reports are written only through `Save Report` after the user chooses a file path; synthetic files are written only through the explicit starter-files action after the user chooses an empty directory. Report destinations that would replace a tracked input (including symlinks and hard links) or sit inside a scanned batch directory are rejected before anything is written. The GUI calls TraceCanary library functions directly and never launches a subprocess.
-
-`Run Built-in Demo` performs a safe synthetic check entirely in memory, so it works after installation without repository fixture files. `Create Synthetic Starter Files` requires a directory selected by the user, writes only the existing fictional fixture bundle to an empty directory, and then prepares the selectors. The starter files support a reproducible acceptance walk-through: `safe-export.json` passes, `leaked-*.json` each detect a leak, `missing-operational-fields.json` loses retained event fields, `sparse-retention.json` fails an explicit `coverage-gate` threshold (for example `--minimum-ratio 0.95`), `invalid-export.json` stays unresolved, and `positive-control.json` exercises every canary for `control-check`. The GUI calls TraceCanary library functions directly and never launches a subprocess.
-
-For a headless installation check that does not create a window:
-
-```text
-tracecanary-gui --smoke-test
-```
-
-From a checkout, use `PYTHONPATH=src python -m tracecanary.gui --smoke-test` on POSIX or set `$env:PYTHONPATH = "src"` first in PowerShell.
 
 ## Quick start
 
@@ -85,17 +45,92 @@ $env:PYTHONPATH = "src"
 python -m tracecanary validate fixtures/v1/contract.json
 python -m tracecanary check --contract fixtures/v1/contract.json --input fixtures/v1/safe-export.json --format json
 python -m tracecanary diff --contract fixtures/v1/contract.json --baseline fixtures/v1/safe-export.json --candidate fixtures/v1/missing-operational-fields.json
+python -m tracecanary explain TC005
 ```
+
+The `diff` exits with `1` on purpose: the candidate lost fields that the baseline kept. `explain` prints the meaning of a finding code and what to do next. Without a code it lists every one.
 
 On POSIX shells, replace the first line with `PYTHONPATH=src` before each command or export it for the session. Installing the package also provides the `tracecanary` and `tracecanary-gui` commands.
 
-After local installation, the synthetic fixture writer creates an empty, self-contained fixture directory:
+After local installation, write the synthetic fixtures into a new directory:
 
 ```text
 tracecanary fixture create --output example
 ```
 
 It refuses a non-empty output directory. From a fresh checkout, set `PYTHONPATH=src` before using `python -m tracecanary fixture create --output example`. All generated values are fictional.
+
+## GitHub Action
+
+Check the exports that your own test run produces, and keep the report with the run:
+
+```yaml
+- uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+  with:
+    python-version: "3.13"
+- id: tracecanary
+  uses: EauDoon/operator-labs/packages/tracecanary@<COMMIT_SHA>
+  with:
+    contract: telemetry/contract.json
+    input-dir: build/trace-exports
+- if: always()
+  uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  with:
+    name: tracecanary-report
+    path: tracecanary-report
+```
+
+Replace `<COMMIT_SHA>` with a full commit SHA of this repository. The step fails on a regression and on an unresolved result.
+
+| Input | Meaning |
+| --- | --- |
+| `contract` | Path of the contract. Required. |
+| `input-dir` | Directory of sanitized exports. Required. |
+| `baseline` | Optional export that passes the contract. Each file is also compared with it. |
+| `recursive` | `true` includes subdirectories. The default is `false`. Any other value stops the step. |
+| `report-dir` | Directory for the reports, outside `input-dir`. The default is `tracecanary-report`. |
+
+The outputs are `status` (`pass`, `regression` or `unresolved`), `html` and `sarif` (the report paths). The job summary shows the result of each file. The reports include file names, so do not put private data in them.
+
+## Desktop app
+
+```text
+python -m pip install .
+tracecanary-gui
+```
+
+If the launcher is not on `PATH`, use `python -m tracecanary.gui`. In a checkout, expose `src` first (`PYTHONPATH=src python -m tracecanary.gui`, or `$env:PYTHONPATH = "src"` in PowerShell). On Windows you can also double-click [TraceCanary.pyw](TraceCanary.pyw).
+
+![The desktop app after a batch check. The tab has the batch options, and the result below shows the status, a headline and two charts.](https://raw.githubusercontent.com/EauDoon/operator-labs/main/packages/tracecanary/.github/assets/desktop-batch.png)
+
+Each tab answers one question. `Ctrl+1` to `Ctrl+7` switch tabs.
+
+| Tab | Question | What it does |
+| --- | --- | --- |
+| **1. Files** | What do I check? | Select the contract, input, control, baseline, candidate and batch directory. Run the demo, create starter files, or open and save a project. |
+| **2. Contract** | Is the contract usable? | Validate, inspect or review the contract, or edit its JSON. |
+| **3. Control** | Were the canaries exercised? | Check that the unsanitized control contains every declared canary. The result reads `CONTROL PASS`. It is never a privacy pass. |
+| **4. Leaks** | Did the sanitized export leak? | Check one export, or compare a candidate with a baseline. |
+| **5. Retention** | Did the required telemetry survive? | Coverage, retention matrix, coverage comparison, and gates for ratio, population and dropped telemetry. |
+| **6. Batch** | Does every file pass? | Check a directory, with an optional baseline and population gate, or add up its coverage. |
+| **7. Campaign** | Does everything pass together? | Run every selected check in one pass, save the summary or evidence, and compare two summaries. |
+
+The result stays below the tabs. **Summary** shows the headline, the charts and a next step for each finding. **Text** shows the report as text or JSON, with a search box. **Save as Web Page...** writes the HTML report and opens it in your browser.
+
+The app writes a file only after you choose where. It refuses a destination that would replace a tracked input (symlinks and hard links included) or that is inside a scanned batch directory. It calls the TraceCanary library directly and never starts a subprocess.
+
+**Run Built-in Demo** checks a safe synthetic export in memory, so it needs no files. **Create Synthetic Starter Files...** writes the fictional bundle into an empty directory you choose and fills in the selectors. Each file shows one result:
+
+| Starter file | Result |
+| --- | --- |
+| `safe-export.json` | Passes |
+| `leaked-*.json` | Each has a leak |
+| `missing-operational-fields.json` | Lost retained event fields |
+| `sparse-retention.json` | Fails a coverage gate, for example at `--minimum-ratio 0.95` |
+| `invalid-export.json` | Unresolved |
+| `positive-control.json` | Exercises every canary for `control-check` |
+
+`tracecanary-gui --smoke-test` checks the installation without opening a window.
 
 ## Author and replay a synthetic retention study
 
@@ -167,7 +202,7 @@ A population gate needs both `--population-scope` and `--population-minimum`; ha
 
 ## Regression campaigns
 
-`tracecanary campaign run PROJECT [--control control.json] [--format json|human] [--output FILE] [--save-summary summary.json] [--save-evidence evidence.json]` runs one bounded campaign from a saved project: contract validity, canary exercise in the unsanitized positive control (a control pass confirms exercise, never a privacy pass), baseline validity (a failing baseline is never used), per-candidate privacy and retention findings, the batch directory through the bounded batch engine, and the configured coverage and population gates. A population gate applies to every named candidate, whose `TC013` findings appear in the population-gate phase while privacy findings stay with the candidate, and to every batch file in the batch phase. Every phase keeps its own status; the campaign status applies unresolved precedence. Value-free, deterministic summaries are saved only through the explicit `--save-summary` action (outside the project directory), and `tracecanary campaign compare baseline.json candidate.json` compares two saved summaries after strict compatibility checks (same contract version, identical required retained fields by scope and key, and identical coverage thresholds and population definitions; incompatible pairs are reported as unsupported rather than compared loosely), aggregating findings by value-free code as persistent, resolved, or new — no entity identity or causal attribution is implied. `tracecanary project promote-baseline PROJECT --candidate candidate.json` promotes a candidate to the project baseline only after the candidate satisfies the contract. The desktop **Regression Campaign** tab runs the same campaign over the current selectors, including **Recursive** and **Include paths** for the batch directory, saves summaries, and compares saved summaries. A population minimum that is not a whole number shows guidance instead of being ignored.
+`tracecanary campaign run PROJECT [--control control.json] [--format json|human|html] [--output FILE] [--save-summary summary.json] [--save-evidence evidence.json]` runs one bounded campaign from a saved project: contract validity, canary exercise in the unsanitized positive control (a control pass confirms exercise, never a privacy pass), baseline validity (a failing baseline is never used), per-candidate privacy and retention findings, the batch directory through the bounded batch engine, and the configured coverage and population gates. A population gate applies to every named candidate, whose `TC013` findings appear in the population-gate phase while privacy findings stay with the candidate, and to every batch file in the batch phase. Every phase keeps its own status; the campaign status applies unresolved precedence. Value-free, deterministic summaries are saved only through the explicit `--save-summary` action (outside the project directory), and `tracecanary campaign compare baseline.json candidate.json` compares two saved summaries after strict compatibility checks (same contract version, identical required retained fields by scope and key, and identical coverage thresholds and population definitions; incompatible pairs are reported as unsupported rather than compared loosely), aggregating findings by value-free code as persistent, resolved, or new. This implies no entity identity and no cause. `tracecanary project promote-baseline PROJECT --candidate candidate.json` promotes a candidate to the project baseline only after the candidate satisfies the contract. The desktop **Campaign** tab runs the same campaign over the current selectors, including **Include subdirectories** and **Show file names in the report** for the batch directory, saves summaries, and compares saved summaries. A population minimum that is not a whole number shows guidance instead of being ignored.
 
 `campaign run PROJECT` evaluates both the saved `input` and the saved `candidate`, when present.
 `campaign run --candidate extra.json` adds a candidate; it does not replace or
@@ -223,7 +258,7 @@ independent of the saved named-candidate threshold; an explicit campaign
 
 ## Contract development and diagnosis
 
-`tracecanary contract template --output new-contract.json` writes a minimal valid synthetic contract (never overwritten; replace the placeholder canary value before use). `tracecanary contract review draft.json` reads the draft with the contract loader's limits (1 MB, nesting depth 50), on the CLI and in the desktop alike, and adds conservative, value-free diagnostics on top of the strict runtime validator: direct retention conflicts with actionable rule locations, malformed wildcard path prefixes that can never match, forbidden paths that stop before a scalar value, forbidden exact keys shadowed by broader prefix rules, and canary values that occur in TraceCanary's own report wording (a `conflict` at `canaries[N]`: every report containing that wording would be withheld with exit 2 and no output). That wording covers every report mode, every finding code, and the text of real reports with findings from every checker, batch format, campaign view, summary, comparison and evidence document, plus identifiers numbered per draft such as `required-0001` and `item-0001`. If the review's own text contains such a value, the review itself is withheld the same way. Every diagnostic names a safe structural location, explains the issue, and suggests a correction without weakening the contract; canary values never appear, and passing review is not a privacy guarantee. The desktop **Is the Contract Usable?** tab gains **Review Contract** and **Edit Contract JSON...** — a transactional editor with a minimal template, strict validation, and an explicit **Save Contract As...** action that is clearly labeled as writing canary configuration, distinct from value-free report exports.
+`tracecanary contract template --output new-contract.json` writes a minimal valid synthetic contract (never overwritten; replace the placeholder canary value before use). `tracecanary contract review draft.json` reads the draft with the contract loader's limits (1 MB, nesting depth 50), on the CLI and in the desktop alike, and adds conservative, value-free diagnostics on top of the strict runtime validator: direct retention conflicts with actionable rule locations, malformed wildcard path prefixes that can never match, forbidden paths that stop before a scalar value, forbidden exact keys shadowed by broader prefix rules, and canary values that occur in TraceCanary's own report wording (a `conflict` at `canaries[N]`: every report containing that wording would be withheld with exit 2 and no output). That wording covers every report mode, every finding code, web pages, and the text of real reports with findings from every checker, batch format, campaign view, summary, comparison and evidence document, plus identifiers numbered per draft such as `required-0001` and `item-0001`. If the review's own text contains such a value, the review itself is withheld the same way. Every diagnostic names a safe structural location, explains the issue, and suggests a correction without weakening the contract; canary values never appear, and passing review is not a privacy guarantee. The desktop **Contract** tab has **Review Contract** and **Edit Contract JSON...**. The editor has a minimal template and strict validation. Its **Save Contract As...** action says that it writes canary configuration, unlike the value-free report exports.
 
 ## Commands and exit status
 
@@ -234,6 +269,7 @@ tracecanary validate contract.json
 tracecanary check --contract contract.json --input export.json
 tracecanary diff --contract contract.json --baseline safe.json --candidate changed.json
 tracecanary batch --contract contract.json --input-dir exports --format sarif
+tracecanary explain TC001
 tracecanary fixture create --output example/
 tracecanary-gui
 ```
@@ -242,7 +278,7 @@ From a fresh checkout, set `PYTHONPATH=src` and replace `tracecanary` with `pyth
 
 Exit status `2` with no output at all, on both stdout and stderr, means a report was withheld: a protected canary value occurs in the report's own text, so printing the report, or any explanation of the refusal, could disclose the value. The same applies to every command, including `contract review` and `campaign run`, and the desktop shows an empty result. Use unique synthetic canary values, such as `TCANARY_` followed by random hex digits, that cannot occur in ordinary report wording; `contract review` flags a canary that collides with TraceCanary's fixed report wording before any run.
 
-`validate`, `check`, and `diff` accept `--format human` (default) or `--format json`. `batch` accepts `--format json` (default), `human`, `sarif`, or `junit`; `--recursive` includes `*.json` files in subdirectories; `--include-paths` adds directory-relative POSIX paths to JSON, SARIF, and JUnit items. Batch input is bounded by `limits.max_batch_files` (default 256). Batch `human` output is a per-item status rollup and does not repeat finding labels. A file is part of a batch directory when its name ends in `.json`, compared without case, on every platform; the same rule is used to fingerprint a saved project's batch directory, so a project and a batch over the same folder never disagree about which files belong to it. A saved batch with `--batch-recursive` fingerprints and copies JSON files in subdirectories, matching `batch --recursive`.
+`validate`, `check`, and `diff` accept `--format human` (default), `json` or `html`. `batch` accepts `--format json` (default), `html`, `human`, `sarif`, or `junit`. Without `--format`, an `--output` name that ends in `.html` selects HTML. SARIF output describes each rule, so a viewer can show its meaning and next step. In `batch`, `--recursive` includes `*.json` files in subdirectories; `--include-paths` adds directory-relative POSIX paths to JSON, HTML, SARIF, and JUnit items. Batch input is bounded by `limits.max_batch_files` (default 256). Batch `human` output is a per-item status rollup and does not repeat finding labels. A file is part of a batch directory when its name ends in `.json`, compared without case, on every platform; the same rule is used to fingerprint a saved project's batch directory, so a project and a batch over the same folder never disagree about which files belong to it. A saved batch with `--batch-recursive` fingerprints and copies JSON files in subdirectories, matching `batch --recursive`.
 
 A single-trace JSON report contains `contract_version`, `mode`, `status`, `summary`, and `violations`. Each finding has `code`, `message`, and `path`, plus `label`/`category` or `key`/`scope` when they apply. Reports never include the matched canary value.
 
@@ -268,10 +304,11 @@ See [the contract schema](schemas/contract.schema.json), [method](docs/METHOD.md
 
 ## Repository map
 
-- `src/tracecanary/` contains the CLI, contract checker, reports, fixture bundle, and GUI controller/window modules.
+- `src/tracecanary/` contains the CLI, contract checker, reports, charts, fixture bundle, and GUI controller/window modules.
 - `TraceCanary.pyw` is the Windows double-click checkout launcher.
 - `fixtures/v1/` contains synthetic contracts, trace inputs, and expected reports.
 - `tests/` contains standard-library unit and controller tests.
+- `action.yml` and `action.sh` are the GitHub Action.
 - `schemas/` and `docs/` contain the contract schema and method boundaries.
 
 ## Development checks
@@ -285,10 +322,6 @@ python -m tracecanary.gui --smoke-test
 ```
 
 The GitHub Actions workflow runs the suite on Windows, Linux, and macOS, installs the local wheel in an isolated environment without runtime dependencies, checks the CLI and saved-project journey, and runs the headless GUI smoke test. The installed journey runs with Python isolated mode outside the checkout, so source imports cannot hide a packaging failure.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
 
 ## Explicit report files
 
@@ -373,9 +406,13 @@ without being excluded from the coverage input count.
 (`--population-scope span --population-minimum 1`): every structurally valid
 export is gated independently, gate findings join each file's own findings
 without duplication, and unresolved precedence is unchanged. In the desktop
-this is the **Population gate on every valid file** checkbox with the scope
-and minimum from the survival tab. A ticked gate needs a whole-number
+this is the **Apply the population gate** checkbox on the Batch tab, with the scope
+and minimum from the Retention tab. A ticked gate needs a whole-number
 minimum; without one the batch does not start and the result is `GUI007`.
 
 `tracecanary coverage-batch --contract contract.json --input-dir exports --format json`
-uses the same strict file, nesting, symlink and file-count bounds as `batch`. Each valid export includes normal privacy findings plus coverage. The aggregate sums presence counts and entity denominators, rather than averaging percentages. Invalid items are unresolved and explicitly excluded from aggregate denominators; an empty denominator has a null ratio. Counts describe the supplied files and may double-count repeated entities across exports. Paths remain opt-in. Human and JSON formats are supported; no production telemetry or collection is enabled.
+uses the same strict file, nesting, symlink and file-count bounds as `batch`. Each valid export includes normal privacy findings plus coverage. The aggregate sums presence counts and entity denominators, rather than averaging percentages. Invalid items are unresolved and explicitly excluded from aggregate denominators; an empty denominator has a null ratio. Counts describe the supplied files and may double-count repeated entities across exports. Paths remain opt-in. Human, JSON and HTML formats are supported; no production telemetry or collection is enabled.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

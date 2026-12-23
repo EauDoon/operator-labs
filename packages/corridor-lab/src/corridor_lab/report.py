@@ -1,4 +1,4 @@
-"""Deterministic JSON, CSV, and Markdown report renderers."""
+"""Deterministic JSON, CSV, Markdown, and HTML report renderers."""
 
 from __future__ import annotations
 
@@ -539,6 +539,10 @@ def render_report(report: dict[str, object], output_format: str) -> str:
         text = render_csv(report)
     elif output_format == "markdown":
         text = render_markdown(report)
+    elif output_format == "html":
+        from .html_report import render_html
+
+        text = render_html(report, render_markdown(report))
     else:
         raise ValueError(f"unsupported report format: {output_format}")
     if len(text.encode("utf-8")) > MAX_REPORT_BYTES:

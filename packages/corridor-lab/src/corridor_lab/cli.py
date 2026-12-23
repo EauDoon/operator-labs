@@ -86,13 +86,15 @@ PROJECT_EVIDENCE_HELP = (
 )
 DEFAULT_REPORT_FORMAT = "json"
 REPORT_FORMAT_ENV = "CORRIDOR_LAB_FORMAT"
-TABULAR_REPORT_FORMATS = ("json", "csv", "markdown")
-FRONTIER_REPORT_FORMATS = ("json", "markdown")
+TABULAR_REPORT_FORMATS = ("json", "csv", "markdown", "html")
+FRONTIER_REPORT_FORMATS = ("json", "markdown", "html")
 REPORT_FORMAT_BY_SUFFIX = {
     ".json": "json",
     ".md": "markdown",
     ".markdown": "markdown",
     ".csv": "csv",
+    ".html": "html",
+    ".htm": "html",
 }
 
 
@@ -160,12 +162,12 @@ def _add_output_options(
 ) -> None:
     if "csv" in formats:
         format_help = (
-            "json, csv, or markdown (default: json; inferred from --output or "
+            "json, csv, markdown, or html (default: json; inferred from --output or "
             f"{REPORT_FORMAT_ENV})"
         )
     else:
         format_help = (
-            "json or markdown (default: json; csv is not supported; inferred from "
+            "json, markdown, or html (default: json; csv is not supported; inferred from "
             f"--output or {REPORT_FORMAT_ENV})"
         )
     parser.add_argument("--format", choices=formats, default=None, help=format_help)
@@ -392,15 +394,15 @@ def build_parser() -> argparse.ArgumentParser:
     show_variant = project_commands.add_parser("show-variant", help="show the assumption diff of a derived variant")
     show_variant.add_argument("project")
     show_variant.add_argument("--variant", required=True)
-    show_variant.add_argument("--format", choices=("json", "markdown"), default=None,
-                              help="json or markdown (default: markdown, or json when --output ends in .json; "
+    show_variant.add_argument("--format", choices=("json", "markdown", "html"), default=None,
+                              help="json, markdown, or html (default: markdown, or the format named by a .json or .html --output; "
                                    f"{REPORT_FORMAT_ENV} is not consulted)")
     show_variant.add_argument("--output", help="write the diff to this UTF-8 path outside the project")
     show_variant.add_argument("--evidence", help=PROJECT_EVIDENCE_HELP)
     compare_variants = project_commands.add_parser("compare-variants", help="compare route performance across named variants")
     compare_variants.add_argument("project")
     compare_variants.add_argument("--variant", action="append", help="include only these derived variants")
-    compare_variants.add_argument("--format", choices=("json", "csv", "markdown"), default=None)
+    compare_variants.add_argument("--format", choices=("json", "csv", "markdown", "html"), default=None)
     compare_variants.add_argument("--output", help="write the comparison to this UTF-8 path outside the project")
     compare_variants.add_argument("--evidence", help=PROJECT_EVIDENCE_HELP)
     run_variants = project_commands.add_parser("run-variants", help="run saved experiments across named variants")
@@ -410,7 +412,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_variants.add_argument("--include-base", action="store_true",
                               help="run the original project scenario first as a control")
     run_variants.add_argument("--variant", action="append", help="run each selected derived variant once, in first selection order")
-    run_variants.add_argument("--format", choices=("json", "markdown"), default=None)
+    run_variants.add_argument("--format", choices=("json", "markdown", "html"), default=None)
     run_variants.add_argument("--output", help="write the combined report to this UTF-8 path outside the project")
     run_variants.add_argument("--evidence", help=PROJECT_EVIDENCE_HELP)
     refresh = project_commands.add_parser(
@@ -429,7 +431,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_project = project_commands.add_parser("run", help="run saved experiments against the project inputs")
     run_project.add_argument("project", help="project directory or manifest JSON path")
     run_project.add_argument("--experiment", action="append", help="run only these named experiments")
-    run_project.add_argument("--format", choices=("json", "markdown"), default=None,
+    run_project.add_argument("--format", choices=("json", "markdown", "html"), default=None,
                              help="combined project-run report format (default: json)")
     run_project.add_argument("--output", help="write the combined report to this UTF-8 path outside the project")
     run_project.add_argument("--evidence", help=PROJECT_EVIDENCE_HELP)
@@ -586,7 +588,7 @@ def _project_compare_variants(args: argparse.Namespace) -> int:
     parse_scenario(base_raw)
     chosen = _project_variant_arguments(args, derived)
     report = variant_comparison(base_raw, derived, loaded.manifest.project_id, only=chosen)
-    output_format = resolve_report_format(args.format, args.output, ("json", "csv", "markdown"))
+    output_format = resolve_report_format(args.format, args.output, ("json", "csv", "markdown", "html"))
     _emit_project_report(args, loaded, report, render_report(report, output_format), destinations, saved_routes)
     return 0
 
@@ -642,7 +644,7 @@ def _project_run_variants(args: argparse.Namespace) -> int:
                 "fictional": True,
                 "status": "unresolved" if any(item["status"] == "unresolved" for item in items) else "pass",
                 "items": items}
-    output_format = resolve_report_format(args.format, args.output, ("json", "markdown"))
+    output_format = resolve_report_format(args.format, args.output, ("json", "markdown", "html"))
     _emit_project_report(args, loaded, combined, _project_report_text(combined, output_format), destinations,
                          saved_routes)
     return 0 if combined["status"] == "pass" else 2
@@ -670,7 +672,7 @@ def _project_run(args: argparse.Namespace) -> int:
                 "fictional": True,
                 "status": "unresolved" if any(item["status"] == "unresolved" for item in items) else "pass",
                 "items": items}
-    output_format = resolve_report_format(args.format, args.output, ("json", "markdown"))
+    output_format = resolve_report_format(args.format, args.output, ("json", "markdown", "html"))
     _emit_project_report(args, loaded, combined, _project_report_text(combined, output_format), destinations,
                          saved_routes)
     return 0 if combined["status"] == "pass" else 2
@@ -732,14 +734,15 @@ def _variant_problems(derived, base_raw) -> dict[str, str]:
 
 
 def _show_variant_format(explicit: str | None, output: str | None) -> str:
-    """An explicit --format wins; otherwise .json means JSON and anything else Markdown.
+    """An explicit --format wins; otherwise .json and .html name their format and anything else means Markdown.
 
     show-variant has always defaulted to Markdown, so the environment default
     is deliberately not consulted here.
     """
     if explicit is not None:
         return explicit
-    return "json" if _format_from_output_path(output) == "json" else "markdown"
+    suffix_format = _format_from_output_path(output)
+    return suffix_format if suffix_format in {"json", "html"} else "markdown"
 
 
 def _project_variant_arguments(args: argparse.Namespace, derived: dict[str, Any]) -> list[str]:

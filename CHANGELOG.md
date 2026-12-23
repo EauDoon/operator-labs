@@ -12,7 +12,23 @@ are now deprecated; see the deprecation note at the top of each.
 
 ## [Unreleased]
 
+### Changed
+
+- Both desktop apps have a new dark layout. Results open with a headline and charts, a Text view keeps the exact report, and every control stays reachable in a small window.
+
+- TraceCanary has a separate Control file selector, so a positive control and a sanitized export can stay selected together. Tabs now have short names: Files, Contract, Control, Leaks, Retention, Batch and Campaign.
+
+- TraceCanary SARIF output describes each rule with its meaning and next step.
+
+- The Corridor Lab README is shorter. The weighted policy study guide is now in `packages/corridor-lab/docs/STUDIES.md`.
+
 ### Fixed
+
+- TraceCanary contract review also flags a canary value that occurs in the wording of web pages or finding explanations.
+
+- The TraceCanary desktop app withholds the result of a check or a batch, and the message of a failed one, when its text holds a declared canary value. The command line already did this for batches.
+
+- A TraceCanary desktop run keeps the contract it started with. Editing the contract file during a long batch no longer affects the result.
 
 - Corridor Lab now stops Save Project As if the reviewed baseline or a file variant changed on disk. Restore the input or compare the updated baseline and retry without losing draft edits.
 
@@ -72,6 +88,14 @@ are now deprecated; see the deprecation note at the top of each.
 - Corridor Lab runs each selected project variant once and preserves the first requested order when a name is repeated.
 
 ### Added
+
+- Both tools can write a report as a web page. Use `--format html`, or give `--output` a name that ends in `.html`. The page is one file with charts, no script and no external reference.
+
+- **Save as Web Page...** in both desktop apps writes the same page and opens it in your browser.
+
+- `tracecanary explain [CODE...]` prints the meaning of a finding code and the next step.
+
+- A TraceCanary GitHub Action checks a directory of exports, writes HTML and SARIF reports, and fails on a regression or an unresolved result.
 
 - Corridor Lab scenario diffs can now show matched route eligibility under the original guardrails alongside the declared rules with `--baseline-guardrails`.
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 import threading
+import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -19,17 +20,22 @@ from tracecanary.gui_controller import (
     EXIT_UNRESOLVED,
     GuiResult,
     TraceCanaryController,
+    result_report,
 )
+from tracecanary.charts import STATUS_ROLES, finding_counts, report_figures
+from tracecanary.findings import FINDINGS
+from tracecanary.html_report import headline
 from tracecanary.output import protect_inputs, write_report
+from tracecanary.theme import PALETTE, ChartPane, ScrollArea, apply_theme, style_text
 
 TAB_TITLES = (
-    "1. Files and Starters",
-    "2. Is the Contract Usable?",
-    "3. Were Canaries Exercised?",
-    "4. Did the Candidate Leak?",
-    "5. Did Telemetry Survive?",
-    "6. Batch Directories",
-    "7. Regression Campaign",
+    "1. Files",
+    "2. Contract",
+    "3. Control",
+    "4. Leaks",
+    "5. Retention",
+    "6. Batch",
+    "7. Campaign",
 )
 
 SCOPES = ("resource", "scope", "span", "event", "link")
@@ -112,6 +118,7 @@ def launch_window() -> int:
         return EXIT_UNRESOLVED
     try:
         window = TraceCanaryWindow(tk, ttk, filedialog, messagebox, simpledialog)
+        window.fit_screen()
     except tk.TclError:
         _startup_error("TraceCanary GUI could not open a window in this environment.")
         return EXIT_UNRESOLVED
@@ -157,7 +164,9 @@ def save_gui_report(target: Path, result: GuiResult, view: str) -> None:
     previous file and removes temporary files.
     """
     protect_inputs(target, list(result.inputs), result.input_dir)
-    write_report(target, result.json if view == "json" else result.human)
+    if view == "html" and not result.page:
+        raise InputError("this result has no web page")
+    write_report(target, {"html": result.page, "json": result.json}.get(view, result.human))
 
 
 class TraceCanaryWindow:
@@ -176,6 +185,7 @@ class TraceCanaryWindow:
         # Windows gui-scripts have no console, so the title shows the version.
         self._root.title(f"TraceCanary {__version__}")
         self._root.minsize(880, 640)
+        self._fonts = apply_theme(self._root, tk, ttk)
         self._contract = tk.StringVar()
         self._input = tk.StringVar()
         self._baseline = tk.StringVar()
@@ -191,7 +201,7 @@ class TraceCanaryWindow:
         self._require_zero = tk.BooleanVar(value=False)
         self._use_baseline = tk.BooleanVar(value=False)
         self._batch_population = tk.BooleanVar(value=False)
-        self._batch_population_summary = tk.StringVar(value="uses the Population Gate scope and minimum")
+        self._batch_population_summary = tk.StringVar(value="from the Retention tab")
         self._batch_job: BackgroundBatch | None = None
         # The batch directory of the last opened project, whose saved per-file
         # threshold the campaign applies while the batch selector names it.
@@ -204,26 +214,32 @@ class TraceCanaryWindow:
             self._root.bind_all(f"<Control-Key-{index + 1}>", self._make_tab_shortcut(index), add="+")
         self._build()
 
+    def fit_screen(self) -> None:
+        width, height = self._root.winfo_screenwidth(), self._root.winfo_screenheight()
+        self._root.geometry(f"{min(1180, width)}x{min(860, height - 80)}")
+
     def run(self) -> None:
         self._root.mainloop()
 
     def _build(self) -> None:
-        frame = self._ttk.Frame(self._root, padding=14)
+        frame = self._ttk.Frame(self._root, padding=(18, 14, 18, 14))
         frame.grid(sticky="nsew")
         self._root.columnconfigure(0, weight=1)
         self._root.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(0, weight=1)
-        frame.rowconfigure(1, weight=0)
+        frame.rowconfigure(1, weight=1)
 
-        self._ttk.Label(frame, text="TraceCanary", font=("TkDefaultFont", 16, "bold")).grid(row=0, column=0, sticky="w")
-        self._ttk.Label(
-            frame,
-            text="Offline OTLP trace privacy-regression checks. Results never print matched canary values. Ctrl+1..7 switch tabs.",
-        ).grid(row=0, column=0, sticky="e")
+        header = self._ttk.Frame(frame)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        header.columnconfigure(1, weight=1)
+        self._ttk.Label(header, text="TraceCanary", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        self._ttk.Label(header, text="Offline. Results never show matched canary values.", style="Muted.TLabel").grid(row=0, column=1, sticky="e")
 
-        self._notebook = self._ttk.Notebook(frame)
-        self._notebook.grid(row=0, column=0, sticky="nsew", pady=(8, 0))
+        # The divider lets the user give the space to the controls or the result.
+        panes = self._ttk.PanedWindow(frame, orient="vertical")
+        panes.grid(row=1, column=0, sticky="nsew")
+        self._notebook = self._ttk.Notebook(panes, height=290)
+        panes.add(self._notebook, weight=1)
         self._build_files_tab()
         self._build_contract_tab()
         self._build_control_tab()
@@ -231,27 +247,51 @@ class TraceCanaryWindow:
         self._build_survival_tab()
         self._build_batch_tab()
         self._build_campaign_tab()
+        result = self._ttk.Frame(panes, padding=(0, 12, 0, 0))
+        panes.add(result, weight=2)
+        self._build_result(result)
 
-        report_frame = self._ttk.LabelFrame(frame, text="Result report", padding=6)
-        report_frame.grid(row=1, column=0, sticky="ew", pady=(8, 0))
-        report_frame.columnconfigure(0, weight=1)
-        report_controls = self._ttk.Frame(report_frame)
-        report_controls.grid(row=0, column=0, sticky="ew", pady=(0, 4))
-        self._status_label = self._tk.Label(report_controls, textvariable=self._status, anchor="w")
+    def _build_result(self, frame: object) -> None:
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(1, weight=1)
+        actions = self._ttk.Frame(frame)
+        actions.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        actions.columnconfigure(0, weight=1)
+        self._status_label = self._ttk.Label(actions, textvariable=self._status, anchor="w", style="Heading.TLabel", wraplength=500)
         self._status_label.grid(row=0, column=0, sticky="w")
-        self._ttk.Button(report_controls, text="Show Human", command=lambda: self._show("human")).grid(row=0, column=1, padx=(12, 4))
-        self._ttk.Button(report_controls, text="Show JSON", command=lambda: self._show("json")).grid(row=0, column=2, padx=4)
-        self._ttk.Button(report_controls, text="Save Report", command=self._save).grid(row=0, column=3, padx=(4, 0))
-        self._ttk.Label(report_controls, text="Find").grid(row=0, column=4, padx=(12, 2))
+        self._ttk.Button(actions, text="Save as Web Page...", command=self._save_web_page, style="Primary.TButton").grid(row=0, column=1, padx=8)
+        self._ttk.Button(actions, text="Save Report...", command=self._save).grid(row=0, column=2)
+
+        views = self._ttk.Notebook(frame, height=240)
+        views.grid(row=1, column=0, sticky="nsew")
+        self._views = views
+        self._charts = ChartPane(views, self._tk, self._ttk, self._fonts)
+        views.add(self._charts.frame, text="Summary")
+        self._charts.show("No result yet", "Run the built-in demo on the Files tab, or select a contract and an export.", [])
+
+        text_view = self._ttk.Frame(views)
+        views.add(text_view, text="Text")
+        text_view.columnconfigure(0, weight=1)
+        text_view.rowconfigure(1, weight=1)
+        controls = self._ttk.Frame(text_view)
+        controls.grid(row=0, column=0, sticky="ew", padx=8, pady=10)
+        controls.columnconfigure(3, weight=1)
+        self._ttk.Label(controls, text="Format").grid(row=0, column=0)
+        self._format = self._tk.StringVar(value="human")
+        box = self._ttk.Combobox(controls, textvariable=self._format, values=("human", "json"), state="readonly", width=9)
+        box.grid(row=0, column=1, padx=8)
+        box.bind("<<ComboboxSelected>>", lambda _event: self._show(self._format.get()))
+        self._ttk.Label(controls, text="Find").grid(row=0, column=2, padx=(12, 8))
         self._find_var = self._tk.StringVar()
-        self._find_entry = self._ttk.Entry(report_controls, textvariable=self._find_var, width=24)
-        self._find_entry.grid(row=0, column=5)
+        self._find_entry = self._ttk.Entry(controls, textvariable=self._find_var, width=12)
+        self._find_entry.grid(row=0, column=3, sticky="ew")
         self._find_entry.bind("<Return>", lambda _event: self._find_in_result())
-        self._ttk.Button(report_controls, text="Highlight", command=self._find_in_result).grid(row=0, column=6, padx=(4, 0))
-        self._report = self._tk.Text(report_frame, wrap="word", height=14, state="disabled")
-        self._report.grid(row=1, column=0, sticky="ew")
-        self._report.tag_configure("find", background="#f7e08a")
-        scroll = self._ttk.Scrollbar(report_frame, orient="vertical", command=self._report.yview)
+        self._ttk.Button(controls, text="Highlight", command=self._find_in_result).grid(row=0, column=4, padx=(8, 0))
+        self._report = self._tk.Text(text_view, wrap="word", height=6, state="disabled")
+        style_text(self._report, self._fonts)
+        self._report.grid(row=1, column=0, sticky="nsew")
+        self._report.tag_configure("find", background=PALETTE["limit"], foreground=PALETTE["canvas"])
+        scroll = self._ttk.Scrollbar(text_view, orient="vertical", command=self._report.yview)
         scroll.grid(row=1, column=1, sticky="ns")
         self._report.configure(yscrollcommand=scroll.set)
 
@@ -275,194 +315,125 @@ class TraceCanaryWindow:
         )
 
     def _add_selector(self, frame: object, row: int, label: str, variable: object, *, directory: bool = False) -> None:
-        self._ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8), pady=2)
-        self._ttk.Entry(frame, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=2)
+        self._ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", padx=(0, 14), pady=3)
+        self._ttk.Entry(frame, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=3)
         command = self._browse_directory if directory else self._browse
-        self._ttk.Button(frame, text="Browse", command=lambda: command(variable)).grid(row=row, column=2, sticky="e", pady=2)
+        self._ttk.Button(frame, text="Browse...", command=lambda: command(variable)).grid(row=row, column=2, sticky="e", padx=(8, 0), pady=3)
+
+    def _tab(self, index: int, title: str, note: str) -> object:
+        """Add a tab that scrolls when its controls do not fit, and return the frame to fill."""
+        area = ScrollArea(self._notebook, self._tk, self._ttk)
+        self._notebook.add(area.frame, text=TAB_TITLES[index])
+        area.body.columnconfigure(0, weight=1)
+        self._ttk.Label(area.body, text=title, style="Heading.TLabel").grid(row=0, column=0, sticky="w")
+        self._ttk.Label(area.body, text=note, wraplength=780, style="Muted.TLabel").grid(row=1, column=0, sticky="w", pady=(4, 10))
+        return area.body
+
+    def _section(self, parent: object, row: int, title: str, note: str) -> object:
+        """Add a full-width titled group and return the frame its controls go in."""
+        box = self._ttk.LabelFrame(parent, text=title, padding=(14, 8, 14, 12))
+        box.grid(row=row, column=0, sticky="ew", pady=(14, 0))
+        box.columnconfigure(0, weight=1)
+        self._ttk.Label(box, text=note, wraplength=760, style="Muted.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 8))
+        content = self._ttk.Frame(box)
+        content.grid(row=1, column=0, sticky="ew")
+        return content
+
+    def _buttons(self, parent: object, row: int, *buttons: tuple[str, Callable[[], None]]) -> list[object]:
+        """Add a row of buttons. The first one is the main action of its tab."""
+        frame = self._ttk.Frame(parent)
+        frame.grid(row=row, column=0, sticky="w")
+        made = []
+        for column, (text, command) in enumerate(buttons):
+            style = {"style": "Primary.TButton"} if column == 0 else {}
+            button = self._ttk.Button(frame, text=text, command=command, **style)
+            button.grid(row=0, column=column, padx=(0, 8))
+            made.append(button)
+        return made
 
     def _build_files_tab(self) -> None:
-        tab = self._ttk.Frame(self._notebook, padding=10)
-        self._notebook.add(tab, text=TAB_TITLES[0])
-        tab.columnconfigure(1, weight=1)
-        self._ttk.Label(tab, text="Select the synthetic files this investigation uses. All values stay fictional and offline.", wraplength=760).grid(
-            row=0, column=0, columnspan=3, sticky="w")
-        self._add_selector(tab, 1, "Contract", self._contract)
-        self._add_selector(tab, 2, "Input (trace)", self._input)
-        self._add_selector(tab, 3, "Baseline (before)", self._baseline)
-        self._add_selector(tab, 4, "Candidate (after)", self._candidate)
-        self._add_selector(tab, 5, "Batch directory", self._batch_dir, directory=True)
-        self._add_selector(tab, 6, "Control (unsanitized)", self._control)
-
-        projects = self._ttk.LabelFrame(tab, text="Saved local projects", padding=8)
-        projects.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(12, 0))
+        tab = self._tab(0, "Choose the synthetic files to check", "New here? Run the demo, or create the starter files and use the other tabs on them.")
+        self._buttons(tab, 2, ("Run Built-in Demo", self._demo), ("Create Starter Files...", self._create_starter),
+                      ("Open Project...", self._open_project), ("Save Project As...", self._save_project))
+        files = self._ttk.Frame(tab)
+        files.grid(row=3, column=0, sticky="ew", pady=(14, 0))
+        files.columnconfigure(1, weight=1)
+        self._add_selector(files, 0, "Contract", self._contract)
+        self._add_selector(files, 1, "Input (sanitized export)", self._input)
+        self._add_selector(files, 2, "Control (unsanitized)", self._control)
+        self._add_selector(files, 3, "Baseline (before)", self._baseline)
+        self._add_selector(files, 4, "Candidate (after)", self._candidate)
+        self._add_selector(files, 5, "Batch directory", self._batch_dir, directory=True)
         self._ttk.Label(
-            projects,
-            text="A project bundles the contract, synthetic input selections, coverage thresholds, and batch configuration into one portable directory. Opening a project reports missing or modified inputs; saved settings are separate from result evidence.",
-            wraplength=760,
-        ).grid(row=0, column=0, columnspan=2, sticky="w")
-        self._ttk.Button(projects, text="Open Project...", command=self._open_project).grid(row=1, column=0, sticky="w", pady=(6, 0))
-        self._ttk.Button(projects, text="Save Project As...", command=self._save_project).grid(row=1, column=1, sticky="w", padx=6, pady=(6, 0))
-
-        starters = self._ttk.LabelFrame(tab, text="Reproducible synthetic starters", padding=8)
-        starters.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(12, 0))
-        self._ttk.Label(
-            starters,
-            text="Writes the fictional bundle into an empty directory you choose, then prepares the selectors: a safe export, four detected leaks, a retained-field regression, a partial-coverage export for threshold failures, an invalid export for unresolved results, and the contract.",
-            wraplength=760,
-        ).grid(row=0, column=0, columnspan=2, sticky="w")
-        self._ttk.Button(starters, text="Run Built-in Demo", command=self._demo).grid(row=1, column=0, sticky="w", pady=(6, 0))
-        self._ttk.Button(starters, text="Create Synthetic Starter Files...", command=self._create_starter).grid(row=1, column=1, sticky="w", padx=6, pady=(6, 0))
+            tab,
+            text="Starter files go into an empty directory you choose: a safe export, four leaks, a control, a retention regression, a partial export, an invalid export and the contract. A project keeps your selections and thresholds in one portable directory, and opening it reports missing or changed inputs.",
+            wraplength=780, style="Muted.TLabel",
+        ).grid(row=4, column=0, sticky="w", pady=(12, 0))
 
     def _build_contract_tab(self) -> None:
-        tab = self._ttk.Frame(self._notebook, padding=10)
-        self._notebook.add(tab, text=TAB_TITLES[1])
-        tab.columnconfigure(0, weight=1)
-        self._ttk.Label(tab, text="Is the contract usable?", font=("TkDefaultFont", 12, "bold")).grid(row=0, column=0, sticky="w")
-        self._ttk.Label(
-            tab,
-            text="Validate confirms the contract parses under its strict version pinning. Inspect Contract inventories the effective value-free checks, limits, and direct retention conflicts without exposing canary values. Review Contract adds conservative, actionable diagnostics for malformed or ineffective rules.",
-            wraplength=760,
-        ).grid(row=1, column=0, sticky="w", pady=(4, 10))
-        buttons = self._ttk.Frame(tab)
-        buttons.grid(row=2, column=0, sticky="w")
-        self._ttk.Button(buttons, text="Validate", command=self._validate).grid(row=0, column=0, padx=(0, 6))
-        self._ttk.Button(buttons, text="Inspect Contract", command=self._inspect).grid(row=0, column=1, padx=(0, 6))
-        self._ttk.Button(buttons, text="Review Contract", command=self._review_contract).grid(row=0, column=2, padx=(0, 6))
-        self._ttk.Button(buttons, text="Edit Contract JSON...", command=self._open_contract_editor).grid(row=0, column=3)
-
-        self._ttk.Label(
-            tab,
-            text="Authoring: start from the template, revise retention rules, forbidden keys and paths, and limits, then validate before use. Saving a contract writes canary configuration and is always an explicit, clearly labeled action — different from value-free report exports.",
-            wraplength=760,
-        ).grid(row=3, column=0, sticky="w", pady=(12, 6))
+        tab = self._tab(1, "Is the contract usable?",
+                        "Validate confirms that the contract parses. Inspect lists its checks, limits and conflicts without canary values. Review explains malformed or ineffective rules and suggests a fix.")
+        self._buttons(tab, 2, ("Validate", self._validate), ("Inspect Contract", self._inspect), ("Review Contract", self._review_contract),
+                      ("Edit Contract JSON...", self._open_contract_editor))
+        self._ttk.Label(tab, text="A saved contract contains canary configuration. Reports never do.", style="Muted.TLabel").grid(row=3, column=0, sticky="w", pady=(12, 0))
 
     def _build_control_tab(self) -> None:
-        tab = self._ttk.Frame(self._notebook, padding=10)
-        self._notebook.add(tab, text=TAB_TITLES[2])
-        tab.columnconfigure(0, weight=1)
-        self._ttk.Label(tab, text="Were the synthetic canaries exercised?", font=("TkDefaultFont", 12, "bold")).grid(row=0, column=0, sticky="w")
-        self._ttk.Label(
-            tab,
-            text="Control Check verifies that the unsanitized synthetic positive control contains every declared canary. A control pass only confirms canary exercise; it is not a privacy pass. Use Check on the separately sanitized export next.",
-            wraplength=760,
-        ).grid(row=1, column=0, sticky="w", pady=(4, 10))
-        self._ttk.Button(tab, text="Check Positive Control", command=self._control_check).grid(row=2, column=0, sticky="w")
+        tab = self._tab(2, "Were the canaries exercised?",
+                        "Checks that the unsanitized control contains every canary the contract declares. This proves that the test data works. It is not a privacy pass, so check the sanitized export next.")
+        self._buttons(tab, 2, ("Check Positive Control", self._control_check))
+        self._ttk.Label(tab, text="Uses the Control file from the Files tab, or the Input file when no control is selected.", style="Muted.TLabel").grid(row=3, column=0, sticky="w", pady=(12, 0))
 
     def _build_leak_tab(self) -> None:
-        tab = self._ttk.Frame(self._notebook, padding=10)
-        self._notebook.add(tab, text=TAB_TITLES[3])
-        tab.columnconfigure(0, weight=1)
-        self._ttk.Label(tab, text="Did the sanitized candidate leak the canaries?", font=("TkDefaultFont", 12, "bold")).grid(row=0, column=0, sticky="w")
-        self._ttk.Label(
-            tab,
-            text="Check scans one sanitized export for exact canary values, forbidden attribute keys, and forbidden path prefixes. Diff compares a passing baseline with a candidate and reports what changed.",
-            wraplength=760,
-        ).grid(row=1, column=0, sticky="w", pady=(4, 10))
-        buttons = self._ttk.Frame(tab)
-        buttons.grid(row=2, column=0, sticky="w")
-        self._ttk.Button(buttons, text="Check Sanitized Export", command=self._check).grid(row=0, column=0, padx=(0, 6))
-        self._ttk.Button(buttons, text="Diff Baseline vs Candidate", command=self._diff).grid(row=0, column=1)
+        tab = self._tab(3, "Did the sanitized export leak?",
+                        "Check looks in the Input export for exact canary values, forbidden attribute keys and forbidden paths. Diff compares the Candidate with a Baseline that passes.")
+        self._buttons(tab, 2, ("Check Sanitized Export", self._check), ("Diff Baseline and Candidate", self._diff))
 
     def _build_survival_tab(self) -> None:
-        tab = self._ttk.Frame(self._notebook, padding=10)
-        self._notebook.add(tab, text=TAB_TITLES[4])
-        for column in (0, 1):
-            tab.columnconfigure(column, weight=1, uniform="survival")
-        self._ttk.Label(tab, text="Did required telemetry survive?", font=("TkDefaultFont", 12, "bold")).grid(
-            row=0, column=0, columnspan=2, sticky="w")
-        descriptive = self._ttk.LabelFrame(tab, text="Descriptive inspection", padding=8)
-        descriptive.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 6))
-        self._ttk.Label(
-            descriptive,
-            text="Coverage shows entity and required-field counts with population denominators. Retention Matrix locates missing fields by structural pointer. Dropped Telemetry reports declared dropped counters.",
-            wraplength=760,
-        ).grid(row=0, column=0, columnspan=3, sticky="w")
-        self._ttk.Button(descriptive, text="Coverage", command=self._coverage).grid(row=1, column=0, sticky="w", pady=(6, 0))
-        self._ttk.Button(descriptive, text="Retention Matrix", command=self._retention_matrix).grid(row=1, column=1, sticky="w", pady=(6, 0))
-        drop_row = self._ttk.Frame(descriptive)
-        drop_row.grid(row=1, column=2, sticky="w", pady=(6, 0))
-        self._ttk.Checkbutton(drop_row, text="Require zero", variable=self._require_zero).grid(row=0, column=0)
-        self._ttk.Button(drop_row, text="Dropped Telemetry", command=self._dropped).grid(row=0, column=1, padx=(4, 0))
+        tab = self._tab(4, "Did the required telemetry survive?",
+                        "Coverage counts each required field against its population. The retention matrix locates the entities that lost one.")
+        self._buttons(tab, 2, ("Coverage", self._coverage), ("Retention Matrix", self._retention_matrix), ("Coverage Diff", self._coverage_diff))
 
-        gates = self._ttk.LabelFrame(tab, text="Explicit gates (regressions fail closed)", padding=8)
-        gates.grid(row=2, column=0, sticky="new", padx=(0, 6))
-        self._ttk.Label(gates, text="Minimum retained-field ratio (0 to 1, at most six places). Empty or invalid required populations stay unresolved.", wraplength=360).grid(row=0, column=0, columnspan=2, sticky="w")
-        ratio_row = self._ttk.Frame(gates)
-        ratio_row.grid(row=1, column=0, sticky="w", pady=(4, 0))
-        self._ttk.Entry(ratio_row, textvariable=self._minimum_ratio, width=10).grid(row=0, column=0)
-        self._ttk.Button(ratio_row, text="Coverage Gate", command=self._coverage_gate).grid(row=0, column=1, padx=(6, 0))
-
-        population = self._ttk.LabelFrame(tab, text="Population gate", padding=8)
-        population.grid(row=2, column=1, sticky="new", padx=(6, 0))
-        self._ttk.Label(population, text="Require an explicit entity population while keeping every privacy check.", wraplength=360).grid(row=0, column=0, columnspan=2, sticky="w")
-        pop_row = self._ttk.Frame(population)
-        pop_row.grid(row=1, column=0, sticky="w", pady=(4, 0))
-        self._ttk.Combobox(pop_row, textvariable=self._population_scope, values=SCOPES, state="readonly", width=10).grid(row=0, column=0)
-        self._ttk.Entry(pop_row, textvariable=self._population_minimum, width=8).grid(row=0, column=1, padx=(6, 0))
-        self._ttk.Button(pop_row, text="Gate", command=self._population_gate).grid(row=0, column=2, padx=(6, 0))
-
-        diff = self._ttk.LabelFrame(tab, text="Coverage comparison", padding=8)
-        diff.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        self._ttk.Label(diff, text="Compare exact retained-field rates between the baseline (before) and candidate (after) with both denominators visible.", wraplength=760).grid(row=0, column=0, sticky="w")
-        self._ttk.Button(diff, text="Coverage Diff", command=self._coverage_diff).grid(row=1, column=0, sticky="w", pady=(6, 0))
+        gates = self._section(tab, 3, "Gates", "A gate reports a regression when the Input export misses the limit you set. An empty population stays unresolved.")
+        self._ttk.Label(gates, text="Minimum field ratio, 0 to 1").grid(row=0, column=0, sticky="w", padx=(0, 14))
+        self._ttk.Entry(gates, textvariable=self._minimum_ratio, width=10).grid(row=0, column=1, sticky="w", pady=3)
+        self._ttk.Button(gates, text="Coverage Gate", command=self._coverage_gate, width=16).grid(row=0, column=3, sticky="w", padx=(8, 0))
+        self._ttk.Label(gates, text="Minimum population").grid(row=1, column=0, sticky="w", padx=(0, 14))
+        self._ttk.Entry(gates, textvariable=self._population_minimum, width=10).grid(row=1, column=1, sticky="w", pady=3)
+        self._ttk.Combobox(gates, textvariable=self._population_scope, values=SCOPES, state="readonly", width=10).grid(row=1, column=2, sticky="w", padx=(8, 0))
+        self._ttk.Button(gates, text="Population Gate", command=self._population_gate, width=16).grid(row=1, column=3, sticky="w", padx=(8, 0))
+        self._ttk.Label(gates, text="Declared drop counters").grid(row=2, column=0, sticky="w", padx=(0, 14))
+        self._ttk.Checkbutton(gates, text="Require zero", variable=self._require_zero).grid(row=2, column=1, columnspan=2, sticky="w", pady=3)
+        self._ttk.Button(gates, text="Dropped Telemetry", command=self._dropped, width=16).grid(row=2, column=3, sticky="w", padx=(8, 0))
 
     def _build_batch_tab(self) -> None:
-        tab = self._ttk.Frame(self._notebook, padding=10)
-        self._notebook.add(tab, text=TAB_TITLES[5])
-        tab.columnconfigure(0, weight=1)
-        self._ttk.Label(tab, text="Check a bounded directory of exports", font=("TkDefaultFont", 12, "bold")).grid(row=0, column=0, sticky="w")
-        self._ttk.Label(
-            tab,
-            text="The directory selected on the Files tab is scanned with the same bounded enumeration as the CLI: no symlinked files, a per-contract file limit, deterministic ordering, per-file results, and unresolved precedence.",
-            wraplength=760,
-        ).grid(row=1, column=0, sticky="w", pady=(4, 8))
+        tab = self._tab(5, "Check a directory of exports",
+                        "Every file in the Batch directory gets its own result. One unresolved file makes the batch unresolved. Symlinked files are skipped and the contract limits the number of files.")
         options = self._ttk.Frame(tab)
         options.grid(row=2, column=0, sticky="w")
-        self._ttk.Checkbutton(options, text="Recursive", variable=self._recursive).grid(row=0, column=0, sticky="w")
-        self._ttk.Checkbutton(options, text="Include paths (opt-in)", variable=self._include_paths).grid(row=0, column=1, sticky="w", padx=(10, 0))
-        self._ttk.Checkbutton(options, text="Compare candidates against the passing Baseline from the Files tab", variable=self._use_baseline).grid(row=1, column=0, columnspan=2, sticky="w")
-        self._ttk.Checkbutton(options, text="Population gate on every valid file", variable=self._batch_population).grid(row=2, column=0, columnspan=2, sticky="w")
-        self._ttk.Label(options, text="Scope + minimum:").grid(row=2, column=2, sticky="w", padx=(6, 0))
-        self._ttk.Label(options, textvariable=self._batch_population_summary).grid(row=2, column=3, sticky="w", padx=(4, 0))
-        self._batch_button = self._ttk.Button(tab, text="Run Batch Check", command=self._batch)
-        self._batch_button.grid(row=3, column=0, sticky="w", pady=(8, 0))
+        self._ttk.Checkbutton(options, text="Include subdirectories", variable=self._recursive).grid(row=0, column=0, sticky="w")
+        self._ttk.Checkbutton(options, text="Show file names in the report", variable=self._include_paths).grid(row=0, column=1, sticky="w", padx=(16, 0))
+        self._ttk.Checkbutton(options, text="Compare each file with the Baseline", variable=self._use_baseline).grid(row=1, column=0, sticky="w")
+        population = self._ttk.Frame(options)
+        population.grid(row=1, column=1, sticky="w", padx=(16, 0))
+        self._ttk.Checkbutton(population, text="Apply the population gate", variable=self._batch_population).grid(row=0, column=0, sticky="w")
+        self._ttk.Label(population, textvariable=self._batch_population_summary, style="Muted.TLabel").grid(row=0, column=1, sticky="w", padx=(6, 0))
+        self._ttk.Label(tab, text="").grid(row=3, column=0)
+        (self._batch_button,) = self._buttons(tab, 4, ("Run Batch Check", self._batch))
 
-        coverage = self._ttk.LabelFrame(tab, text="Aggregate coverage batch", padding=8)
-        coverage.grid(row=4, column=0, sticky="ew", pady=(12, 0))
-        self._ttk.Label(
-            coverage,
-            text="Sums presence counts and entity denominators across valid exports without averaging percentages. An optional exact per-file ratio gate applies independently to every file.",
-            wraplength=760,
-        ).grid(row=0, column=0, columnspan=2, sticky="w")
-        ratio_row = self._ttk.Frame(coverage)
-        ratio_row.grid(row=1, column=0, sticky="w", pady=(6, 0))
-        self._ttk.Label(ratio_row, text="Per-file minimum ratio (optional)").grid(row=0, column=0)
-        self._ttk.Entry(ratio_row, textvariable=self._batch_ratio, width=10).grid(row=0, column=1, padx=(6, 0))
-        self._coverage_batch_button = self._ttk.Button(ratio_row, text="Run Coverage Batch", command=self._coverage_batch)
-        self._coverage_batch_button.grid(row=0, column=2, padx=(6, 0))
+        coverage = self._section(tab, 5, "Coverage across the directory", "Adds up counts and populations, and never averages percentages. The ratio is optional and applies to each file on its own.")
+        self._ttk.Label(coverage, text="Minimum ratio per file").grid(row=0, column=0, sticky="w", padx=(0, 14))
+        self._ttk.Entry(coverage, textvariable=self._batch_ratio, width=10).grid(row=0, column=1, sticky="w")
+        self._coverage_batch_button = self._ttk.Button(coverage, text="Run Coverage Batch", command=self._coverage_batch)
+        self._coverage_batch_button.grid(row=0, column=2, sticky="w", padx=(8, 0))
 
     def _build_campaign_tab(self) -> None:
-        tab = self._ttk.Frame(self._notebook, padding=10)
-        self._notebook.add(tab, text=TAB_TITLES[6])
-        tab.columnconfigure(0, weight=1)
-        self._ttk.Label(tab, text="Run a bounded synthetic regression campaign", font=("TkDefaultFont", 12, "bold")).grid(row=0, column=0, sticky="w")
-        self._ttk.Label(
-            tab,
-            text="One pass over the current selections: contract validity, control-check canary exercise (a control pass is not a privacy pass), baseline validity, per-candidate privacy and retention findings, the batch directory, and the coverage thresholds configured on the other tabs. A failing baseline is never used.",
-            wraplength=760,
-        ).grid(row=1, column=0, sticky="w", pady=(4, 8))
-        campaign_row = self._ttk.Frame(tab)
-        campaign_row.grid(row=2, column=0, sticky="w")
-        self._campaign_button = self._ttk.Button(campaign_row, text="Run Campaign", command=self._campaign)
-        self._campaign_button.grid(row=0, column=0)
-        self._ttk.Button(campaign_row, text="Save Summary As...", command=self._save_campaign_summary).grid(row=0, column=1, padx=(6, 0))
-        self._ttk.Button(campaign_row, text="Save Evidence As...", command=self._save_campaign_evidence).grid(row=0, column=2, padx=(6, 0))
-        self._ttk.Button(campaign_row, text="Compare Saved Summaries...", command=self._compare_summaries).grid(row=0, column=3, padx=(6, 0))
-        self._ttk.Label(
-            tab,
-            text="Saved summaries are deterministic and value-free; comparison aggregates findings by value-free code and never implies matched entity identity.",
-            wraplength=760,
-        ).grid(row=3, column=0, sticky="w", pady=(8, 0))
+        tab = self._tab(6, "Run every check in one pass",
+                        "Checks the contract, the control, the baseline, the candidates, the batch directory and the thresholds from the other tabs. A failing baseline is never used.")
+        self._campaign_button, *_ = self._buttons(
+            tab, 2, ("Run Campaign", self._campaign), ("Save Summary As...", self._save_campaign_summary),
+            ("Save Evidence As...", self._save_campaign_evidence), ("Compare Summaries...", self._compare_summaries))
+        self._ttk.Label(tab, text="Compare two saved summaries to see new, resolved and persistent findings by code. A matching code is not proof of the same entity.",
+                        wraplength=780, style="Muted.TLabel").grid(row=3, column=0, sticky="w", pady=(12, 0))
 
     def _batch_population_config(self, mode: str) -> tuple[str | None, int | None, GuiResult | None]:
         """Capture the batch population gate from the survival-tab entries.
@@ -593,6 +564,9 @@ class TraceCanaryWindow:
             self._baseline.set(str(paths.baseline) if paths.baseline else "")
             self._candidate.set(str(paths.candidate) if paths.candidate else "")
             self._batch_dir.set(str(paths.batch_dir) if paths.batch_dir else "")
+            # A project saves no control, so one left from other files must not
+            # reach its campaign.
+            self._control.set("")
             # Saved values only: a blank entry means the project saved no such
             # threshold, so Run Campaign gates exactly what `campaign run`
             # gates. Defaults used to fill a 0.95 ratio and a span >= 1 gate.
@@ -654,6 +628,7 @@ class TraceCanaryWindow:
         editor = self._tk.Toplevel(self._root)
         editor.title("Edit Synthetic Contract JSON")
         editor.minsize(760, 560)
+        editor.configure(background=PALETTE["canvas"])
         editor.columnconfigure(0, weight=1)
         editor.rowconfigure(2, weight=1)
         self._contract_editor = editor
@@ -672,7 +647,8 @@ class TraceCanaryWindow:
         self._ttk.Button(controls, text="Validate", command=self._validate_contract_draft).grid(row=0, column=2, padx=6)
         self._ttk.Button(controls, text="Save Contract As...", command=self._save_contract_draft).grid(row=0, column=3, padx=6)
         self._ttk.Label(controls, textvariable=self._contract_editor_status, wraplength=330).grid(row=0, column=4, sticky="w", padx=(12, 0))
-        self._contract_text = self._tk.Text(editor, wrap="none", undo=True, font=("TkDefaultFont", 11))
+        self._contract_text = self._tk.Text(editor, wrap="none", undo=True)
+        style_text(self._contract_text, self._fonts)
         self._contract_text.grid(row=2, column=0, sticky="nsew", padx=12, pady=(0, 8))
         selected = self._contract.get().strip()
         if selected:
@@ -728,7 +704,7 @@ class TraceCanaryWindow:
         if not selected:
             return
         result = self._controller.save_contract_draft(text, selected)
-        self._contract_editor_status.set(result.human if result.status == "pass" else result.human)
+        self._contract_editor_status.set(result.human)
         if result.status != "pass":
             self._messagebox.showerror("TraceCanary", result.human)
             return
@@ -747,7 +723,8 @@ class TraceCanaryWindow:
         self._apply(self._controller.diff(self._contract.get(), self._baseline.get(), self._candidate.get()))
 
     def _control_check(self) -> None:
-        self._apply(self._controller.control_check(self._contract.get(), self._input.get()))
+        control = self._control.get() if self._control.get().strip() else self._input.get()
+        self._apply(self._controller.control_check(self._contract.get(), control))
 
     def _coverage(self) -> None:
         self._apply(self._controller.coverage(self._contract.get(), self._input.get()))
@@ -854,34 +831,68 @@ class TraceCanaryWindow:
             paths = result.starter_paths
             self._contract.set(str(paths.contract))
             self._input.set(str(paths.input))
+            self._control.set(str(paths.control))
             self._baseline.set(str(paths.baseline))
             self._candidate.set(str(paths.candidate))
             self._batch_dir.set(str(paths.batch_dir))
         self._apply(result)
         if result.starter_paths is not None:
-            self._status.set("Status: synthetic starter files created. Validate, Control Check, Check, Coverage Gate, and Batch are ready.")
+            self._status.set("Status: starter files created and selected. Every other tab is ready to use.")
 
     def _apply(self, result: GuiResult) -> None:
         self._result = result
         self._view = "human"
-        color = {"pass": "#176b2c", "regression": "#9b2500", "unresolved": "#6b4300"}.get(result.status, "#333333")
+        role = STATUS_ROLES.get(result.status, "ink")
         if result.mode == "control-check" and result.status == "pass":
             label = "CONTROL PASS (all canaries exercised; not a privacy pass)"
         else:
             label = f"{result.status.upper()} (exit {result.exit_code})"
         self._status.set(f"Status: {label}")
-        self._status_label.configure(foreground=color)
+        self._status_label.configure(foreground=PALETTE[role])
+        self._show_summary(result, role)
         self._show("human")
 
     def _show(self, view: str) -> None:
         if self._result is None:
             return
         self._view = view
+        self._format.set(view)
         text = self._result.human if view == "human" else self._result.json
         self._report.configure(state="normal")
         self._report.delete("1.0", "end")
         self._report.insert("1.0", text)
         self._report.configure(state="disabled")
+
+    def _show_summary(self, result: GuiResult, role: str) -> None:
+        report = result_report(result)
+        if report is None:
+            first, _, rest = result.human.strip().partition("\n")
+            self._charts.show(first, rest, [], role=role)
+            return
+        if not result.page:  # The page was withheld, so the summary is too.
+            self._charts.show("", "", [], role=role)
+            return
+        _kind, title, lede, role = headline(report)
+        notes = []
+        for code, count in sorted(finding_counts(report).items()):
+            known = FINDINGS.get(code)
+            if known is not None:
+                notes.append((f"{code}: {known.title}" + (f" ({count})" if count > 1 else ""), f"{known.meaning} Next step: {known.next_step}"))
+        self._charts.show(title, lede, report_figures(report), role=role, notes=notes)
+
+    def _save_web_page(self) -> None:
+        """Save the current result as one HTML file, then open it in the default browser."""
+        if self._result is None:
+            self._status.set("Status: run an action before saving")
+            return
+        selected = self._filedialog.asksaveasfilename(
+            title="Save result as a web page",
+            defaultextension=".html",
+            filetypes=[("Web page", "*.html"), ("All files", "*.*")],
+        )
+        if selected and self._write_result(Path(selected), "html"):
+            self._status.set(f"Status: web page saved to {selected}")
+            webbrowser.open(Path(selected).resolve().as_uri())
 
     def _save(self) -> None:
         if self._result is None:
@@ -895,16 +906,19 @@ class TraceCanaryWindow:
         )
         if not selected:
             return
-        target = Path(selected)
+        if self._write_result(Path(selected), self._view):
+            self._status.set(f"Status: report saved to {selected}")
+
+    def _write_result(self, target: Path, view: str) -> bool:
         try:
-            save_gui_report(target, self._result, self._view)
+            save_gui_report(target, self._result, view)
         except InputError as exc:
             self._messagebox.showerror("TraceCanary", f"The report could not be saved: {exc}")
-            return
         except OSError:
             self._messagebox.showerror("TraceCanary", "The report could not be saved.")
-            return
-        self._status.set(f"Status: report saved to {selected}")
+        else:
+            return True
+        return False
 
 
 if __name__ == "__main__":

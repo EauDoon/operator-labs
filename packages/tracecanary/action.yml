@@ -1,0 +1,48 @@
+name: TraceCanary
+description: Check a directory of synthetic OTLP/HTTP JSON trace exports for leaked canaries and lost fields.
+author: EauDoon
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  contract:
+    description: Path to the TraceCanary contract JSON file.
+    required: true
+  input-dir:
+    description: Directory that holds the sanitized trace exports to check.
+    required: true
+  baseline:
+    description: Optional export that passes the contract. Each file is also compared with it.
+    default: ""
+  recursive:
+    description: Set to true to include subdirectories.
+    default: "false"
+  report-dir:
+    description: Directory for the reports. It must be outside input-dir.
+    default: tracecanary-report
+
+outputs:
+  status:
+    description: pass, regression, or unresolved.
+    value: ${{ steps.check.outputs.status }}
+  html:
+    description: Path of the HTML report. Empty when no report could be written.
+    value: ${{ steps.check.outputs.html }}
+  sarif:
+    description: Path of the SARIF report. Empty when no report could be written.
+    value: ${{ steps.check.outputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      # Inputs reach the script as environment variables, never as script text.
+      env:
+        TRACECANARY_CONTRACT: ${{ inputs.contract }}
+        TRACECANARY_INPUT_DIR: ${{ inputs.input-dir }}
+        TRACECANARY_BASELINE: ${{ inputs.baseline }}
+        TRACECANARY_RECURSIVE: ${{ inputs.recursive }}
+        TRACECANARY_REPORT_DIR: ${{ inputs.report-dir }}
+      run: bash "$GITHUB_ACTION_PATH/action.sh"
