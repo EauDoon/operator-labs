@@ -3,7 +3,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
+from corridor_lab.gui import CorridorLabApp
 from corridor_lab.gui_controller import CorridorGuiController
 from helpers import route, scenario
 
@@ -29,6 +31,23 @@ class GuiReportExportProtectionTests(unittest.TestCase):
             result = controller.save_last_report(scenario_path, "json")
             self.assertIsNotNone(result.error)
             self.assertEqual(scenario_path.read_bytes(), before)
+
+    def test_save_as_web_page_writes_html_then_opens_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            controller, _, _ = self._controller_with_files(Path(temporary))
+            tk = Mock()
+            tk.StringVar.side_effect = lambda **kwargs: Mock()
+            app = CorridorLabApp(Mock(), tk, Mock(), Mock(), Mock(), Mock(), Mock())
+            app.controller = controller
+            with patch("corridor_lab.gui.webbrowser.open") as browser:
+                app._save_web_page()
+                app.messagebox.showerror.assert_called_once()
+                self.assertIsNone(controller.evaluate().error)
+                target = Path(temporary) / "report.html"
+                app.filedialog.asksaveasfilename.return_value = str(target)
+                app._save_web_page()
+            browser.assert_called_once_with(target.resolve().as_uri())
+            self.assertTrue(target.read_text(encoding="utf-8").startswith("<!doctype html>"))
 
     def test_save_rejects_replacing_routes_input(self):
         with tempfile.TemporaryDirectory() as temporary:

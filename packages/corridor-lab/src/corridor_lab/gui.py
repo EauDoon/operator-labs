@@ -8,10 +8,17 @@ from __future__ import annotations
 
 import argparse
 import sys
+import webbrowser
 from collections.abc import Sequence
+from pathlib import Path
 
 from . import __version__
+from .charts import PALETTE, report_figures
 from .gui_controller import ActionResult, CorridorGuiController
+from .html_report import headline
+from .route import SENSITIVITY_PARAMETERS
+from .theme import ChartPane, ScrollArea, apply_theme, style_text
+from .transaction_sweep import TRANSACTION_PARAMETERS
 from .variants import parse_variant_changes_argument
 
 STARTUP_FAILURE_MESSAGE = "Corridor Lab could not open its desktop interface. Install or enable Tcl/Tk, then try again."
@@ -110,8 +117,11 @@ def run_smoke_test() -> int:
 class CorridorLabApp:
     """Tabbed desktop workbench around the headless controller."""
 
-    def __init__(self, root: object, tk_module: object, ttk_module: object, filedialog: object, messagebox: object, scrolledtext_module: object, simpledialog_module: object) -> None:
+    def __init__(self, root: object, tk_module: object, ttk_module: object, filedialog: object, messagebox: object, scrolledtext_module: object, simpledialog_module: object, fonts: dict[str, tuple] | None = None) -> None:
+        """``fonts`` comes from ``apply_theme``; without it the app builds unthemed and without charts."""
         self.root = root
+        self.fonts = fonts
+        self.charts = None
         self.tk = tk_module
         self.ttk = ttk_module
         self.filedialog = filedialog
@@ -158,268 +168,263 @@ class CorridorLabApp:
         root.protocol("WM_DELETE_WINDOW", self._close_app)
         root.bind_all("<Control-e>", self._open_editor_shortcut)
         root.bind_all("<Control-h>", self._explain_report_shortcut)
+        for index in range(len(TAB_TITLES)):
+            root.bind_all(f"<Control-Key-{index + 1}>", self._tab_shortcut(index))
         self._build()
 
     def _build(self) -> None:
-        frame = self.ttk.Frame(self.root, padding=10)
+        frame = self.ttk.Frame(self.root, padding=(18, 14, 18, 10))
         frame.grid(sticky="nsew")
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(0, weight=1)
-        frame.rowconfigure(1, weight=0)
+        frame.rowconfigure(1, weight=1)
+
+        header = self.ttk.Frame(frame)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        header.columnconfigure(1, weight=1)
+        self.ttk.Label(header, text="Corridor Lab", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        self.ttk.Label(header, textvariable=self.scenario_var, style="Muted.TLabel", anchor="e").grid(row=0, column=1, sticky="e")
 
         notebook = self.ttk.Notebook(frame)
-        notebook.grid(row=0, column=0, sticky="nsew")
+        notebook.grid(row=1, column=0, sticky="nsew")
         self.notebook = notebook
         self._build_scenario_tab(notebook)
         self._build_compare_tab(notebook)
         self._build_investigate_tab(notebook)
         self._build_report_tab(notebook)
 
-        status = self.ttk.Label(frame, textvariable=self.status_var, wraplength=820, anchor="w")
-        status.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        status = self.ttk.Label(frame, textvariable=self.status_var, wraplength=820, anchor="w", style="Muted.TLabel")
+        status.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+
+    def _scroll_tab(self, notebook: object, title: str) -> object:
+        """Add a tab whose controls stay reachable at any window size."""
+        area = ScrollArea(notebook, self.tk, self.ttk)
+        notebook.add(area.frame, text=title)
+        area.body.columnconfigure(0, weight=1)
+        return area.body
+
+    def _section(self, parent: object, row: int, title: str, note: str = "") -> object:
+        """Add a full-width titled group and return the frame its controls go in."""
+        box = self.ttk.LabelFrame(parent, text=title, padding=(14, 8, 14, 12))
+        box.grid(row=row, column=0, sticky="ew", pady=(14, 0))
+        box.columnconfigure(0, weight=1)
+        if note:
+            self.ttk.Label(box, text=note, wraplength=780, style="Muted.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 8))
+        content = self.ttk.Frame(box)
+        content.grid(row=1, column=0, sticky="ew")
+        return content
 
     def _build_scenario_tab(self, notebook: object) -> None:
-        tab = self.ttk.Frame(notebook, padding=10)
-        notebook.add(tab, text=TAB_TITLES[0])
-        tab.columnconfigure(0, weight=1)
-        tab.columnconfigure(1, weight=1)
-
-        self.ttk.Label(tab, text="Load a fictional scenario, then edit its transaction.", font=("TkDefaultFont", 12, "bold")).grid(
-            row=0, column=0, columnspan=2, sticky="w")
+        tab = self._scroll_tab(notebook, TAB_TITLES[0])
+        self.ttk.Label(tab, text="Load a fictional scenario, then edit its transaction", style="Heading.TLabel").grid(row=0, column=0, sticky="w")
         actions = self.ttk.Frame(tab)
-        actions.grid(row=1, column=0, columnspan=2, sticky="w", pady=(6, 10))
-        self.ttk.Button(actions, text="Load Built-in Fictional Demo", command=self._load_demo).grid(row=0, column=0, sticky="w", pady=2)
-        self.ttk.Button(actions, text="Open Scenario File...", command=self._choose_scenario).grid(row=0, column=1, sticky="w", padx=6)
-        self.ttk.Button(actions, text="Edit Scenario JSON...", command=self._open_editor, underline=0).grid(row=0, column=2, sticky="w", padx=6)
+        actions.grid(row=1, column=0, sticky="w", pady=(10, 12))
+        self.ttk.Button(actions, text="Load Built-in Fictional Demo", command=self._load_demo, style="Primary.TButton").grid(row=0, column=0)
+        self.ttk.Button(actions, text="Open Scenario File...", command=self._choose_scenario).grid(row=0, column=1, padx=8)
+        self.ttk.Button(actions, text="Edit Scenario JSON...", command=self._open_editor).grid(row=0, column=2)
+        self.ttk.Label(tab, textvariable=self.scenario_var, wraplength=780, anchor="w", style="Source.TLabel").grid(row=2, column=0, sticky="ew")
 
-        self.ttk.Label(tab, text="Scenario").grid(row=2, column=0, sticky="w", pady=2)
-        self.ttk.Label(tab, textvariable=self.scenario_var, wraplength=760, anchor="w", relief="sunken", padding=4).grid(
-            row=2, column=0, columnspan=2, sticky="ew", pady=2)
+        fields = self._section(tab, 3, "Transaction",
+                               "Leave a field empty to keep the declared value. Amounts keep their exact declared decimal digits.")
+        for column, (label, variable, width) in enumerate((("Send amount", self.send_amount_var, 18), ("Deadline hours", self.deadline_var, 14),
+                                                           ("Volume per period", self.volume_var, 16))):
+            self.ttk.Label(fields, text=label).grid(row=0, column=column, sticky="w", padx=(0, 12))
+            self.ttk.Entry(fields, textvariable=variable, width=width).grid(row=1, column=column, sticky="w", padx=(0, 12), pady=(3, 0))
+        self.ttk.Button(fields, text="Apply Edits", command=self._apply_transaction_edits).grid(row=1, column=3, padx=(0, 8), pady=(3, 0))
+        self.ttk.Button(fields, text="Refresh Fields", command=self._refresh_transaction_fields).grid(row=1, column=4, pady=(3, 0))
 
-        self.ttk.Label(tab, text="Structured transaction edit", font=("TkDefaultFont", 12, "bold")).grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=(14, 4))
-        self.ttk.Label(
-            tab,
-            text="Leave a field empty to keep the declared value. Amounts keep their exact declared decimal digits; nothing is converted through floats.",
-            wraplength=760,
-        ).grid(row=4, column=0, columnspan=2, sticky="w")
-        fields = self.ttk.Frame(tab)
-        fields.grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 4))
-        self.ttk.Label(fields, text="Send amount").grid(row=0, column=0, sticky="w")
-        self.ttk.Entry(fields, textvariable=self.send_amount_var, width=16).grid(row=0, column=1, padx=(4, 12))
-        self.ttk.Label(fields, text="Deadline hours").grid(row=0, column=2, sticky="w")
-        self.ttk.Entry(fields, textvariable=self.deadline_var, width=10).grid(row=0, column=3, padx=(4, 12))
-        self.ttk.Label(fields, text="Volume per period").grid(row=0, column=4, sticky="w")
-        self.ttk.Entry(fields, textvariable=self.volume_var, width=12).grid(row=0, column=5, padx=(4, 12))
-        self.ttk.Button(fields, text="Refresh Fields", command=self._refresh_transaction_fields).grid(row=0, column=6, padx=(0, 6))
-        self.ttk.Button(fields, text="Apply Edits", command=self._apply_transaction_edits).grid(row=0, column=7)
-
-        projects = self.ttk.LabelFrame(tab, text="Saved local projects", padding=8)
-        projects.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(14, 0))
-        self.ttk.Label(
-            projects,
-            text="A project bundles the scenario file, route selection, baseline, and saved experiments into one portable directory. Opening a project reports missing or modified inputs; reports stay separate from project settings.",
-            wraplength=760,
-        ).grid(row=0, column=0, columnspan=2, sticky="w")
-        self.ttk.Button(projects, text="Open Project...", command=self._open_project).grid(row=1, column=0, sticky="w", pady=(6, 0))
-        self.ttk.Button(projects, text="Save Project As...", command=self._save_project).grid(row=1, column=1, sticky="w", padx=6, pady=(6, 0))
+        projects = self._section(tab, 4, "Saved local projects",
+                                 "A project bundles the scenario file, route selection, baseline and saved experiments into one portable directory. "
+                                 "Opening a project reports missing or modified inputs. Reports stay separate from project settings.")
+        self.ttk.Button(projects, text="Open Project...", command=self._open_project).grid(row=0, column=0)
+        self.ttk.Button(projects, text="Save Project As...", command=self._save_project).grid(row=0, column=1, padx=8)
 
     def _build_compare_tab(self, notebook: object) -> None:
-        tab = self.ttk.Frame(notebook, padding=10)
-        notebook.add(tab, text=TAB_TITLES[1])
-        tab.columnconfigure(0, weight=1)
-
-        self.ttk.Label(tab, text="Compare declared routes", font=("TkDefaultFont", 12, "bold")).grid(row=0, column=0, sticky="w")
-        self.ttk.Label(tab, text="Route JSON or folder (empty uses the routes embedded in the scenario)", wraplength=760).grid(row=1, column=0, sticky="w", pady=(6, 2))
-        route_row = self.ttk.Frame(tab)
-        route_row.grid(row=2, column=0, sticky="ew")
-        route_row.columnconfigure(0, weight=1)
-        self.ttk.Entry(route_row, textvariable=self.routes_var, state="readonly").grid(row=0, column=0, sticky="ew", padx=(0, 6))
-        self.ttk.Button(route_row, text="File...", command=self._choose_route_file).grid(row=0, column=1)
-        self.ttk.Button(route_row, text="Folder...", command=self._choose_route_folder).grid(row=0, column=2, padx=(4, 0))
-        self.ttk.Button(route_row, text="Use Embedded", command=self._clear_routes).grid(row=0, column=3, padx=(4, 0))
-
-        buttons = self.ttk.Frame(tab)
-        buttons.grid(row=3, column=0, sticky="w", pady=(14, 0))
-        self.ttk.Button(buttons, text="Compare Selected Routes", command=self._compare).grid(row=0, column=0, sticky="w")
-        self.ttk.Button(buttons, text="Evaluate Embedded Routes", command=self._evaluate).grid(row=0, column=1, padx=6)
-        self.ttk.Button(buttons, text="Pareto Frontier", command=self._pareto).grid(row=0, column=2)
+        tab = self._scroll_tab(notebook, TAB_TITLES[1])
+        self.ttk.Label(tab, text="Compare declared routes", style="Heading.TLabel").grid(row=0, column=0, sticky="w")
         self.ttk.Label(
             tab,
-            text="Compare and Pareto use the selected routes; other tabs use embedded routes. Reports show separate metrics per route and never mix currencies into a score.",
-            wraplength=760,
-        ).grid(row=4, column=0, sticky="w", pady=(10, 0))
+            text="Compare and Pareto use the routes selected here. Other tabs use the routes embedded in the scenario. "
+                 "Reports show separate metrics per route and never mix currencies into a score.",
+            wraplength=780, style="Muted.TLabel",
+        ).grid(row=1, column=0, sticky="w", pady=(4, 10))
+        self.ttk.Label(tab, text="Route JSON or folder (empty uses the embedded routes)").grid(row=2, column=0, sticky="w")
+        route_row = self.ttk.Frame(tab)
+        route_row.grid(row=3, column=0, sticky="ew", pady=(3, 0))
+        route_row.columnconfigure(0, weight=1)
+        self.ttk.Entry(route_row, textvariable=self.routes_var, state="readonly").grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.ttk.Button(route_row, text="File...", command=self._choose_route_file).grid(row=0, column=1)
+        self.ttk.Button(route_row, text="Folder...", command=self._choose_route_folder).grid(row=0, column=2, padx=8)
+        self.ttk.Button(route_row, text="Use Embedded", command=self._clear_routes).grid(row=0, column=3)
 
-        batch = self.ttk.LabelFrame(tab, text="Portfolio batch (bounded directory of fictional scenarios)", padding=8)
-        batch.grid(row=5, column=0, sticky="ew", pady=(10, 0))
+        buttons = self.ttk.Frame(tab)
+        buttons.grid(row=4, column=0, sticky="w", pady=(14, 0))
+        self.ttk.Button(buttons, text="Compare Selected Routes", command=self._compare, style="Primary.TButton").grid(row=0, column=0)
+        self.ttk.Button(buttons, text="Evaluate Embedded Routes", command=self._evaluate).grid(row=0, column=1, padx=8)
+        self.ttk.Button(buttons, text="Pareto Frontier", command=self._pareto).grid(row=0, column=2)
+
+        batch = self._section(tab, 5, "Portfolio batch",
+                              "Evaluates each JSON scenario file in one folder and reports a result per file. "
+                              "Reports cannot be saved inside the scanned folder.")
         batch.columnconfigure(0, weight=1)
-        self.ttk.Label(
-            batch,
-            text="Evaluates each JSON scenario file in the chosen directory with per-file results and unresolved precedence. Reports cannot land inside the scanned directory.",
-            wraplength=760,
-        ).grid(row=0, column=0, columnspan=2, sticky="w")
-        batch_row = self.ttk.Frame(batch)
-        batch_row.grid(row=1, column=0, sticky="ew", pady=(4, 0))
-        batch_row.columnconfigure(0, weight=1)
-        self.ttk.Entry(batch_row, textvariable=self.batch_dir_var).grid(row=0, column=0, sticky="ew", padx=(0, 6))
-        self.ttk.Button(batch_row, text="Browse...", command=self._choose_batch_dir).grid(row=0, column=1)
-        self.ttk.Checkbutton(batch_row, text="Recursive", variable=self.batch_recursive_var).grid(row=0, column=2, padx=(6, 0))
-        self.ttk.Checkbutton(batch_row, text="Include paths", variable=self.batch_include_paths_var).grid(row=0, column=3, padx=(6, 0))
-        self.ttk.Button(batch_row, text="Run Batch", command=self._portfolio_batch).grid(row=0, column=4, padx=(6, 0))
+        self.ttk.Entry(batch, textvariable=self.batch_dir_var).grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.ttk.Button(batch, text="Browse...", command=self._choose_batch_dir).grid(row=0, column=1)
+        self.ttk.Checkbutton(batch, text="Recursive", variable=self.batch_recursive_var).grid(row=0, column=2, padx=(10, 0))
+        self.ttk.Checkbutton(batch, text="Include paths", variable=self.batch_include_paths_var).grid(row=0, column=3, padx=6)
+        self.ttk.Button(batch, text="Run Batch", command=self._portfolio_batch).grid(row=0, column=4)
 
     def _build_investigate_tab(self, notebook: object) -> None:
-        tab = self.ttk.Frame(notebook, padding=10)
-        notebook.add(tab, text=TAB_TITLES[2])
-        for column in (0, 1):
-            tab.columnconfigure(column, weight=1, uniform="investigate")
+        tab = self._scroll_tab(notebook, TAB_TITLES[2])
 
-        sweeps = self.ttk.LabelFrame(tab, text="Vary one or two declared parameters", padding=8)
-        sweeps.grid(row=0, column=0, sticky="new", padx=(0, 6))
-        self.ttk.Label(sweeps, text="Sensitivity (route parameter)").grid(row=0, column=0, sticky="w")
-        sensitivity_row = self.ttk.Frame(sweeps)
-        sensitivity_row.grid(row=1, column=0, sticky="ew", pady=(2, 8))
-        self.ttk.Entry(sensitivity_row, textvariable=self.parameter_var, width=16).grid(row=0, column=0)
-        self.ttk.Entry(sensitivity_row, textvariable=self.values_var, width=16).grid(row=0, column=1, padx=4)
-        self.ttk.Button(sensitivity_row, text="Run", command=self._sensitivity).grid(row=0, column=2)
-        self.ttk.Label(sweeps, text="Transaction sweep (send_amount, deadline_hours, volume_per_period)").grid(row=2, column=0, sticky="w")
-        sweep_row = self.ttk.Frame(sweeps)
-        sweep_row.grid(row=3, column=0, sticky="ew", pady=(2, 8))
-        self.ttk.Combobox(sweep_row, textvariable=self.transaction_parameter_var, values=("send_amount", "deadline_hours", "volume_per_period"), state="readonly", width=18).grid(row=0, column=0)
-        self.ttk.Entry(sweep_row, textvariable=self.transaction_values_var, width=16).grid(row=0, column=1, padx=4)
-        self.ttk.Button(sweep_row, text="Sweep", command=self._transaction_sweep).grid(row=0, column=2)
-        self.ttk.Label(sweeps, text="Transaction grid (two distinct transaction fields)").grid(row=4, column=0, sticky="w")
-        grid_row = self.ttk.Frame(sweeps)
-        grid_row.grid(row=5, column=0, sticky="ew", pady=(2, 4))
-        self.ttk.Entry(grid_row, textvariable=self.transaction_parameter_var, state="readonly", width=18).grid(row=0, column=0)
-        self.ttk.Entry(grid_row, textvariable=self.transaction_values_var, width=16).grid(row=0, column=1, padx=4)
-        self.ttk.Label(grid_row, text="with").grid(row=0, column=2)
-        self.ttk.Combobox(grid_row, textvariable=self.grid_parameter_b_var, values=("send_amount", "deadline_hours", "volume_per_period"), state="readonly", width=18).grid(row=0, column=3, padx=4)
-        self.ttk.Entry(grid_row, textvariable=self.grid_values_b_var, width=16).grid(row=0, column=4)
-        self.ttk.Button(grid_row, text="Grid", command=self._transaction_grid).grid(row=0, column=5, padx=4)
-        stress_row = self.ttk.Frame(sweeps)
-        stress_row.grid(row=6, column=0, sticky="ew", pady=(4, 0))
-        self.ttk.Label(stress_row, text="Stress grid").grid(row=0, column=0)
-        self.ttk.Entry(stress_row, textvariable=self.parameter_var, width=16).grid(row=0, column=1, padx=4)
-        self.ttk.Entry(stress_row, textvariable=self.values_var, width=16).grid(row=0, column=2)
-        self.ttk.Label(stress_row, text="by").grid(row=0, column=3)
-        self.ttk.Entry(stress_row, textvariable=self.parameter_b_var, width=16).grid(row=0, column=4, padx=4)
-        self.ttk.Entry(stress_row, textvariable=self.values_b_var, width=16).grid(row=0, column=5)
-        self.ttk.Button(stress_row, text="Grid", command=self._stress_grid).grid(row=0, column=6, padx=4)
+        sweeps = self._section(tab, 0, "Vary one or two declared inputs",
+                               "Separate values with commas. The sweep and grid in each pair share their first input.")
+        for column, text in enumerate(("", "First input", "Values", "Second input", "Values")):
+            self.ttk.Label(sweeps, text=text, style="Muted.TLabel").grid(row=0, column=column, sticky="w", padx=(0, 8))
 
-        analyses = self.ttk.LabelFrame(tab, text="Declared assumption analyses (embedded routes)", padding=8)
-        analyses.grid(row=0, column=1, sticky="new", padx=(6, 0))
-        rows = (
-            ("Cost Ledger", self._cost_ledger, 0, 0),
-            ("Deadline Profile", self._deadline_profile, 0, 1),
-            ("Outcome Ledger", self._outcome_ledger, 1, 0),
-            ("Guardrail Headroom", self._guardrail_headroom, 1, 1),
-            ("Loss Profile", self._loss_profile, 2, 0),
-            ("Feasible Amount", self._feasible_amount, 2, 1),
-            ("Break-even Check", self._break_even_check, 3, 0),
-        )
-        for text, command, row, column in rows:
-            self.ttk.Button(analyses, text=text, command=command, width=18).grid(row=row, column=column, sticky="w", padx=4, pady=3)
-        target_row = self.ttk.Frame(analyses)
-        target_row.grid(row=3, column=1, sticky="w", pady=3)
-        self.ttk.Label(target_row, text="Deadline target").grid(row=0, column=0)
-        self.ttk.Entry(target_row, textvariable=self.deadline_target_var, width=8).grid(row=0, column=1, padx=3)
-        self.ttk.Button(target_row, text="Find", command=self._deadline_target).grid(row=0, column=2)
-        quantile_row = self.ttk.Frame(analyses)
-        quantile_row.grid(row=4, column=0, columnspan=2, sticky="w", pady=3)
-        self.ttk.Label(quantile_row, text="Resolution quantiles").grid(row=0, column=0)
-        self.ttk.Entry(quantile_row, textvariable=self.quantiles_var, width=14).grid(row=0, column=1, padx=3)
-        self.ttk.Button(quantile_row, text="Show", command=self._resolution_quantiles).grid(row=0, column=2)
+        def choice(row: int, column: int, variable: object, values: tuple[str, ...]) -> None:
+            self.ttk.Combobox(sweeps, textvariable=variable, values=values, state="readonly", width=20).grid(row=row, column=column, sticky="w", padx=(0, 8), pady=3)
 
-        diff = self.ttk.LabelFrame(tab, text="Scenario diff (baseline before, active scenario after)", padding=8)
-        diff.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        self.ttk.Label(diff, text="Baseline scenario JSON (must match currencies, precisions, and rounding)").grid(row=0, column=0, sticky="w")
-        diff_row = self.ttk.Frame(diff)
-        diff_row.grid(row=1, column=0, sticky="ew", pady=(2, 0))
-        diff_row.columnconfigure(0, weight=1)
-        self.ttk.Entry(diff_row, textvariable=self.baseline_var).grid(row=0, column=0, sticky="ew", padx=(0, 6))
-        self.ttk.Button(diff_row, text="Browse...", command=self._choose_baseline).grid(row=0, column=1)
-        self.ttk.Button(diff_row, text="Run Diff", command=self._scenario_diff).grid(row=0, column=2, padx=(6, 0))
+        def entry(row: int, column: int, variable: object) -> None:
+            self.ttk.Entry(sweeps, textvariable=variable, width=13).grid(row=row, column=column, sticky="w", padx=(0, 8), pady=3)
 
-        saved = self.ttk.LabelFrame(tab, text="Saved experiments (rerunnable configurations from a project)", padding=8)
-        saved.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        saved_row = self.ttk.Frame(saved)
-        saved_row.grid(row=0, column=0, sticky="ew", pady=(2, 0))
-        self.experiment_choice = self.ttk.Combobox(saved_row, textvariable=self.selected_experiment_var, state="readonly", width=28)
+        for row, (label, first, values, second, second_values, options, text, command) in enumerate((
+            ("Sensitivity", self.parameter_var, self.values_var, None, None, SENSITIVITY_PARAMETERS, "Run", self._sensitivity),
+            ("Stress grid", self.parameter_var, self.values_var, self.parameter_b_var, self.values_b_var, SENSITIVITY_PARAMETERS, "Run Grid", self._stress_grid),
+            ("Transaction sweep", self.transaction_parameter_var, self.transaction_values_var, None, None, TRANSACTION_PARAMETERS, "Sweep", self._transaction_sweep),
+            ("Transaction grid", self.transaction_parameter_var, self.transaction_values_var, self.grid_parameter_b_var, self.grid_values_b_var,
+             TRANSACTION_PARAMETERS, "Run Grid", self._transaction_grid),
+        ), start=1):
+            self.ttk.Label(sweeps, text=label).grid(row=row, column=0, sticky="w", padx=(0, 14))
+            choice(row, 1, first, options)
+            entry(row, 2, values)
+            if second is not None:
+                choice(row, 3, second, options)
+                entry(row, 4, second_values)
+            self.ttk.Button(sweeps, text=text, command=command, width=9).grid(row=row, column=5, sticky="w", pady=3)
+
+        analyses = self._section(tab, 1, "Look inside the embedded routes")
+        for index, (text, command) in enumerate((
+            ("Cost Ledger", self._cost_ledger), ("Deadline Profile", self._deadline_profile),
+            ("Outcome Ledger", self._outcome_ledger), ("Guardrail Headroom", self._guardrail_headroom),
+            ("Loss Profile", self._loss_profile), ("Feasible Amount", self._feasible_amount),
+            ("Break-even Check", self._break_even_check),
+        )):
+            self.ttk.Button(analyses, text=text, command=command, width=17).grid(row=index // 4, column=index % 4, sticky="ew", padx=(0, 8), pady=3)
+        targets = self.ttk.Frame(analyses)
+        targets.grid(row=2, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        self.ttk.Label(targets, text="Deadline target").grid(row=0, column=0, padx=(0, 8))
+        self.ttk.Entry(targets, textvariable=self.deadline_target_var, width=8).grid(row=0, column=1)
+        self.ttk.Button(targets, text="Find", command=self._deadline_target).grid(row=0, column=2, padx=(8, 24))
+        self.ttk.Label(targets, text="Resolution quantiles").grid(row=0, column=3, padx=(0, 8))
+        self.ttk.Entry(targets, textvariable=self.quantiles_var, width=14).grid(row=0, column=4)
+        self.ttk.Button(targets, text="Show", command=self._resolution_quantiles).grid(row=0, column=5, padx=8)
+
+        search = self._section(tab, 2, "Find an input that meets your constraints",
+                               "Checks every candidate you list against every constraint. The smallest value that passes is the smallest one tested, "
+                               "not a mathematical optimum. Separate constraints with semicolons: expected_sender_cost_at_most, "
+                               "expected_recipient_amount_at_least, probability_by_deadline_at_least, tail_completion_time_hours_at_most.")
+        search.columnconfigure(2, weight=1)
+        for column, text in enumerate(("Input", "Candidates", "Constraints")):
+            self.ttk.Label(search, text=text, style="Muted.TLabel").grid(row=0, column=column, sticky="w")
+        self.ttk.Combobox(search, textvariable=self.target_parameter_var, values=TRANSACTION_PARAMETERS, state="readonly", width=18).grid(row=1, column=0, padx=(0, 8), pady=3)
+        self.ttk.Entry(search, textvariable=self.target_values_var, width=16).grid(row=1, column=1, padx=(0, 8))
+        self.ttk.Entry(search, textvariable=self.constraints_var, width=36).grid(row=1, column=2, sticky="ew", padx=(0, 8))
+        self.ttk.Button(search, text="Target Search", command=self._target_search).grid(row=1, column=3)
+        robust = self.ttk.Frame(search)
+        robust.grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        self.ttk.Button(robust, text="Robustness Across Project Scenarios", command=self._robustness).grid(row=0, column=0)
+        self.ttk.Label(robust, text="Uses the base scenario plus every derived variant.", style="Muted.TLabel").grid(row=0, column=1, padx=10)
+
+        diff = self._section(tab, 3, "Compare with a baseline scenario",
+                             "The active scenario is the candidate. Both files must match on currencies, precisions and rounding.")
+        diff.columnconfigure(0, weight=1)
+        self.ttk.Entry(diff, textvariable=self.baseline_var).grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.ttk.Button(diff, text="Browse...", command=self._choose_baseline).grid(row=0, column=1)
+        self.ttk.Button(diff, text="Run Diff", command=self._scenario_diff).grid(row=0, column=2, padx=(8, 0))
+
+        saved = self._section(tab, 4, "Saved experiments")
+        self.experiment_choice = self.ttk.Combobox(saved, textvariable=self.selected_experiment_var, state="readonly", width=28)
         self.experiment_choice.grid(row=0, column=0, sticky="w")
-        self.ttk.Button(saved_row, text="Run Saved", command=self._run_saved_experiment).grid(row=0, column=1, padx=(6, 0))
-        self.ttk.Button(saved_row, text="Save Current Settings...", command=self._save_experiment_dialog).grid(row=0, column=2, padx=(6, 0))
-        self.ttk.Label(saved, textvariable=self.experiments_var, wraplength=760, anchor="w").grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        self.ttk.Button(saved, text="Run Saved", command=self._run_saved_experiment).grid(row=0, column=1, padx=8)
+        self.ttk.Button(saved, text="Save Current Settings...", command=self._save_experiment_dialog).grid(row=0, column=2)
+        self.ttk.Label(saved, textvariable=self.experiments_var, wraplength=780, style="Muted.TLabel").grid(row=1, column=0, columnspan=4, sticky="w", pady=(8, 0))
 
-        variants = self.ttk.LabelFrame(tab, text="Named scenario variants (declared changes over the project scenario)", padding=8)
-        variants.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        variant_row = self.ttk.Frame(variants)
-        variant_row.grid(row=0, column=0, sticky="ew", pady=(2, 0))
-        self.variant_choice = self.ttk.Combobox(variant_row, textvariable=self.selected_variant_var, state="readonly", width=28)
-        self.variant_choice.grid(row=0, column=0, sticky="w")
-        self.ttk.Button(variant_row, text="Show Assumption Diff", command=self._show_variant_diff).grid(row=0, column=1, padx=(6, 0))
-        self.ttk.Button(variant_row, text="Apply Variant", command=self._apply_variant).grid(row=0, column=2, padx=(6, 0))
-        self.ttk.Button(variant_row, text="Compare Variants", command=self._compare_variants).grid(row=0, column=3, padx=(6, 0))
-        self.ttk.Button(variant_row, text="Save Variant...", command=self._save_variant_dialog).grid(row=0, column=4, padx=(6, 0))
-        self.ttk.Label(variants, textvariable=self.variants_var, wraplength=760, anchor="w").grid(row=1, column=0, sticky="ew", pady=(6, 0))
-
-        targets = self.ttk.LabelFrame(tab, text="Target and constraint analysis (bounded, declared candidate sets)", padding=8)
-        targets.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        self.ttk.Label(
-            targets,
-            text="Target search evaluates every declared candidate against every declared constraint. The smallest tested feasible value is not a mathematical optimum. Constraints, semicolon separated, from: expected_sender_cost_at_most, expected_recipient_amount_at_least, probability_by_deadline_at_least, tail_completion_time_hours_at_most.",
-            wraplength=760,
-        ).grid(row=0, column=0, columnspan=2, sticky="w")
-        target_row = self.ttk.Frame(targets)
-        target_row.grid(row=1, column=0, sticky="w", pady=(4, 0))
-        self.ttk.Label(target_row, text="Parameter").grid(row=0, column=0)
-        self.ttk.Combobox(target_row, textvariable=self.target_parameter_var, values=("send_amount", "deadline_hours", "volume_per_period"), state="readonly", width=18).grid(row=0, column=1, padx=(4, 8))
-        self.ttk.Label(target_row, text="Candidates").grid(row=0, column=2)
-        self.ttk.Entry(target_row, textvariable=self.target_values_var, width=20).grid(row=0, column=3, padx=(4, 8))
-        self.ttk.Label(target_row, text="Constraints").grid(row=0, column=4)
-        self.ttk.Entry(target_row, textvariable=self.constraints_var, width=42).grid(row=0, column=5, padx=(4, 8))
-        self.ttk.Button(target_row, text="Target Search", command=self._target_search).grid(row=0, column=6)
-        robust_row = self.ttk.Frame(targets)
-        robust_row.grid(row=2, column=0, sticky="w", pady=(4, 0))
-        self.ttk.Button(robust_row, text="Robustness Across Project Scenarios", command=self._robustness).grid(row=0, column=0)
-        self.ttk.Label(robust_row, text="uses the base scenario plus every derived variant as declared cases").grid(row=0, column=1, padx=(6, 0))
+        variants = self._section(tab, 5, "Named scenario variants")
+        self.variant_choice = self.ttk.Combobox(variants, textvariable=self.selected_variant_var, state="readonly", width=28)
+        self.variant_choice.grid(row=0, column=0, sticky="w", padx=(0, 8))
+        for column, (text, command) in enumerate((("Show Assumption Diff", self._show_variant_diff), ("Apply Variant", self._apply_variant),
+                                                  ("Compare Variants", self._compare_variants), ("Save Variant...", self._save_variant_dialog)), start=1):
+            self.ttk.Button(variants, text=text, command=command).grid(row=0, column=column, padx=(0, 8))
+        self.ttk.Label(variants, textvariable=self.variants_var, wraplength=780, style="Muted.TLabel").grid(row=1, column=0, columnspan=5, sticky="w", pady=(8, 0))
 
     def _build_report_tab(self, notebook: object) -> None:
-        tab = self.ttk.Frame(notebook, padding=10)
+        tab = self.ttk.Frame(notebook, padding=14)
         notebook.add(tab, text=TAB_TITLES[3])
         tab.columnconfigure(0, weight=1)
-        tab.rowconfigure(4, weight=1)
+        tab.rowconfigure(1, weight=1)
 
-        report_controls = self.ttk.Frame(tab)
-        report_controls.grid(row=0, column=0, sticky="ew", pady=(0, 6))
-        self.ttk.Label(report_controls, text="Preview format").grid(row=0, column=0)
-        format_box = self.ttk.Combobox(report_controls, textvariable=self.format_var, values=("markdown", "json", "csv"), state="readonly", width=10)
-        format_box.grid(row=0, column=1, padx=6)
+        actions = self.ttk.Frame(tab)
+        actions.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self.ttk.Button(actions, text="Save as Web Page...", command=self._save_web_page, style="Primary.TButton").grid(row=0, column=0)
+        self.ttk.Button(actions, text="Save Report...", command=self._save_report).grid(row=0, column=1, padx=8)
+        self.ttk.Button(actions, text="Export Evidence...", command=self._export_evidence).grid(row=0, column=2)
+        self.ttk.Button(actions, text="Explain Report", command=self._explain_report).grid(row=0, column=3, padx=8)
+
+        views = self.ttk.Notebook(tab)
+        views.grid(row=1, column=0, sticky="nsew")
+        self.report_views = views
+        if self.fonts is not None:
+            self.charts = ChartPane(views, self.tk, self.ttk, self.fonts)
+            views.add(self.charts.frame, text="Charts")
+
+        text_view = self.ttk.Frame(views)
+        views.add(text_view, text="Text")
+        text_view.columnconfigure(0, weight=1)
+        text_view.rowconfigure(1, weight=1)
+        controls = self.ttk.Frame(text_view)
+        controls.grid(row=0, column=0, sticky="ew", padx=8, pady=10)
+        controls.columnconfigure(4, weight=1)
+        self.ttk.Label(controls, text="Format").grid(row=0, column=0)
+        format_box = self.ttk.Combobox(controls, textvariable=self.format_var, values=("markdown", "json", "csv"), state="readonly", width=11)
+        format_box.grid(row=0, column=1, padx=8)
         format_box.bind("<<ComboboxSelected>>", lambda _event: self._refresh_preview())
-        self.ttk.Button(report_controls, text="Refresh Preview", command=self._refresh_preview).grid(row=0, column=2)
-        self.ttk.Button(report_controls, text="Explain Report", command=self._explain_report, underline=7).grid(row=0, column=3, padx=6)
-        self.ttk.Button(report_controls, text="Save Report...", command=self._save_report).grid(row=0, column=4, padx=(6, 0))
-        self.ttk.Button(report_controls, text="Export Evidence...", command=self._export_evidence).grid(row=0, column=5, padx=(6, 0))
-
-        find_row = self.ttk.Frame(tab)
-        find_row.grid(row=1, column=0, sticky="ew", pady=(4, 0))
-        self.ttk.Label(find_row, text="Find in report").grid(row=0, column=0)
-        self.find_var = self.tk.StringVar(value="")
-        self.ttk.Entry(find_row, textvariable=self.find_var, width=30).grid(row=0, column=1, padx=(4, 6))
-        self.ttk.Button(find_row, text="Highlight", command=self._find_in_report).grid(row=0, column=2)
-        self.ttk.Button(find_row, text="Clear", command=self._clear_find).grid(row=0, column=3, padx=(4, 0))
-        self.ttk.Label(tab, text="The preview shows the formats the selected analysis supports; unsupported formats explain themselves instead of exporting.").grid(row=3, column=0, sticky="w", pady=(4, 0))
-        self.preview = self.scrolledtext.ScrolledText(tab, wrap="word", font=("TkFixedFont", 10))
-        self.preview.grid(row=4, column=0, sticky="nsew")
-        self.preview.insert("1.0", "No report yet. Built-in demo values are entirely fictional.\n")
+        self.ttk.Button(controls, text="Refresh Preview", command=self._refresh_preview).grid(row=0, column=2)
+        self.ttk.Label(controls, text="Find").grid(row=0, column=3, padx=(20, 8))
+        find_entry = self.ttk.Entry(controls, textvariable=self.find_var, width=12)
+        find_entry.grid(row=0, column=4, sticky="ew")
+        find_entry.bind("<Return>", lambda _event: self._find_in_report())
+        self.ttk.Button(controls, text="Highlight", command=self._find_in_report).grid(row=0, column=5, padx=8)
+        self.ttk.Button(controls, text="Clear", command=self._clear_find).grid(row=0, column=6)
+        self.preview = self.tk.Text(text_view, wrap="none", undo=False)
+        self.preview.grid(row=1, column=0, sticky="nsew")
+        vertical = self.ttk.Scrollbar(text_view, orient="vertical", command=self.preview.yview)
+        vertical.grid(row=1, column=1, sticky="ns")
+        horizontal = self.ttk.Scrollbar(text_view, orient="horizontal", command=self.preview.xview)
+        horizontal.grid(row=2, column=0, sticky="ew")
+        self.preview.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        if self.fonts is not None:
+            style_text(self.preview, self.fonts)
+        self.preview.tag_configure("find", background="#f4c26b", foreground="#0f0f0f")
+        empty = "No report yet. Built-in demo values are entirely fictional."
+        self.preview.insert("1.0", empty)
         self.preview.configure(state="disabled")
+        if self.charts is not None:
+            self.charts.show("Report", empty, [])
 
-    def _set_preview(self, text: str) -> None:
+    def _set_preview(self, text: str, report: dict[str, object] | None = None) -> None:
+        """Show report text, and its charts, or a plain message when there is no report."""
         self.preview.configure(state="normal")
         self.preview.delete("1.0", "end")
         self.preview.insert("1.0", text)
         self.preview.configure(state="disabled")
+        if self.charts is None:
+            return
+        if report is None:
+            self.charts.show("Report", text.strip(), [])
+            return
+        _kind, title, lede = headline(report)
+        self.charts.show(title, lede, report_figures(report))
 
     def _show_error(self, error: str | None) -> None:
         message = error or "The requested action could not be completed."
@@ -439,7 +444,7 @@ class CorridorLabApp:
             self._set_preview(message + "\n")
             self._show_error(message)
             return False
-        self._set_preview(text)
+        self._set_preview(text, self.controller.last_report)
         self.status_var.set(f"Showing {self.format_var.get()} report. Save Report writes only after you choose a path.")
         return True
 
@@ -449,6 +454,9 @@ class CorridorLabApp:
             return
         self.format_var.set("markdown")
         if self._refresh_preview():
+            self.notebook.select(3)
+            if self.charts is not None:
+                self.report_views.select(1)
             self.status_var.set("Showing the Markdown report and its text-first explanation.")
 
     def _complete(self, result: ActionResult, success_message: str) -> None:
@@ -457,6 +465,9 @@ class CorridorLabApp:
             return
         if self._refresh_preview():
             self.status_var.set(success_message)
+            if self.charts is not None:
+                # Table-only reports open on the text view, which holds the whole answer.
+                self.report_views.select(0 if report_figures(self.controller.last_report) else 1)
         self.notebook.select(3)
 
     def _close_app(self) -> None:
@@ -487,6 +498,13 @@ class CorridorLabApp:
         self.baseline_var.set("")
         self._refresh_saved_experiments()
         self._complete(self.controller.compare(), "Built-in fictional demo loaded and compared.")
+
+    def _tab_shortcut(self, index: int):
+        def select(_event: object) -> str:
+            self.notebook.select(index)
+            return "break"
+
+        return select
 
     def _open_editor_shortcut(self, _event: object) -> str:
         self._open_editor()
@@ -522,8 +540,11 @@ class CorridorLabApp:
         self.ttk.Button(controls, text="Validate and Use", command=self._validate_editor).grid(row=0, column=1, padx=6)
         self.ttk.Button(controls, text="Save Scenario As...", command=self._save_editor_scenario).grid(row=0, column=2, padx=6)
         self.ttk.Label(controls, textvariable=self.editor_status_var, wraplength=350).grid(row=0, column=3, sticky="w", padx=(12, 0))
-        self.editor_text = self.scrolledtext.ScrolledText(editor, wrap="none", undo=True, font=("TkFixedFont", 10))
-        self.editor_text.grid(row=2, column=0, sticky="nsew", padx=12, pady=(0, 8))
+        self.editor_text = self.scrolledtext.ScrolledText(editor, wrap="none", undo=True)
+        self.editor_text.grid(row=2, column=0, sticky="nsew", padx=12, pady=(0, 12))
+        if self.fonts is not None:
+            editor.configure(background=PALETTE["canvas"])
+            style_text(self.editor_text, self.fonts)
         self._editor_origin = self.controller.scenario_draft_text
         self.editor_text.insert("1.0", self._editor_origin)
         self.editor_text.bind("<Control-Return>", self._validate_editor_shortcut)
@@ -847,6 +868,7 @@ class CorridorLabApp:
         dialog = self.tk.Toplevel(self.root)
         dialog.title("Save named scenario variant")
         dialog.minsize(620, 280)
+        dialog.configure(background=PALETTE["canvas"], padx=18, pady=16)
         dialog.columnconfigure(1, weight=1)
         name_var = self.tk.StringVar()
         base_var = self.tk.StringVar(value="scenario")
@@ -928,6 +950,7 @@ class CorridorLabApp:
         dialog = self.tk.Toplevel(self.root)
         dialog.title("Save experiment configuration")
         dialog.minsize(560, 260)
+        dialog.configure(background=PALETTE["canvas"], padx=18, pady=16)
         dialog.columnconfigure(1, weight=1)
         # Snapshot the visible controls when the dialog opens. A report can
         # suggest the analysis type, but its inputs may have since been edited.
@@ -1064,7 +1087,6 @@ class CorridorLabApp:
             self.preview.tag_add("find", position, end)
             start = end
             count += 1
-        self.preview.tag_configure("find", background="#f7e08a")
         self.status_var.set(
             f"{count} match(es) for {needle!r} highlighted in the current report." if count else f"No match for {needle!r} in the current report."
         )
@@ -1091,6 +1113,26 @@ class CorridorLabApp:
             self._show_error(result.error)
             return
         self.status_var.set(f"Evidence exported to {result.report['path']} ({result.report['analysis']}).")
+
+    def _save_web_page(self) -> None:
+        """Save the current report as one HTML file, then open it in the default browser."""
+        if self.controller.last_report is None:
+            self._show_error("Run an analysis before saving a report.")
+            return
+        path = self.filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Save report as a web page",
+            defaultextension=".html",
+            filetypes=(("Web page", "*.html"), ("All files", "*.*")),
+        )
+        if not path:
+            return
+        result = self.controller.save_last_report(path, "html")
+        if result.error is not None:
+            self._show_error(result.error)
+            return
+        self.status_var.set(f"Web page saved to {path}")
+        webbrowser.open(Path(path).resolve().as_uri())
 
     def _save_report(self) -> None:
         if self.controller.last_report is None:
@@ -1124,7 +1166,9 @@ def launch_gui() -> int:
         root = tk.Tk()
     except tk.TclError:
         return _startup_failure()
-    CorridorLabApp(root, tk, ttk, filedialog, messagebox, scrolledtext, simpledialog)
+    fonts = apply_theme(root, tk, ttk)
+    root.geometry(f"{min(1180, root.winfo_screenwidth())}x{min(800, root.winfo_screenheight() - 80)}")
+    CorridorLabApp(root, tk, ttk, filedialog, messagebox, scrolledtext, simpledialog, fonts=fonts)
     root.mainloop()
     return 0
 
