@@ -239,7 +239,7 @@ class ChartPane:
         item = canvas.create_text(edge, canvas.bbox(item)[3] + 6, text=lede, anchor="nw", fill=PALETTE["muted"], font=self._fonts["body"], width=min(wrap, 760))
         top = canvas.bbox(item)[3] + 18
         columns = min(max(1, width // 380), 3, max(len(figures), 1))
-        column = min((width - self.GAP * (columns - 1)) / columns, 480)
+        column = min((width - self.GAP * (columns - 1)) / columns, 560)
         for start in range(0, len(figures), columns):
             tallest, cards = 0.0, []
             for index, figure in enumerate(figures[start:start + columns]):

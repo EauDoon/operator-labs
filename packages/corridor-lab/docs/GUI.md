@@ -19,10 +19,21 @@ If `corridorlab-gui` is not available on `PATH`, use the module fallback:
 py -3.11 -m corridor_lab.gui
 ```
 
-For a source checkout on Windows, double-click `CorridorLab.pyw`. The window
-uses four keyboard-reachable tabs so ordinary laptop sizes stay readable, and
-the status line at the bottom always names the latest outcome. The built-in
-fictional Amber to Birch demo works without example files after installation.
+For a source checkout on Windows, double-click `CorridorLab.pyw`.
+
+![The Report tab of the desktop app, with a headline, two charts and the save buttons.](https://raw.githubusercontent.com/EauDoon/operator-labs/main/packages/corridor-lab/.github/assets/desktop-report.png)
+
+The window has four tabs. The line at the bottom names the latest outcome, and
+the top right corner names the active scenario. The built-in fictional Amber to
+Birch demo works without example files after installation.
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+1` to `Ctrl+4` | Go to a tab |
+| `Ctrl+E` | Open the scenario JSON editor |
+| `Ctrl+Enter` | In the editor, validate and use the draft |
+| `Ctrl+S` | In the editor, save the draft as a scenario file |
+| `Ctrl+H` | Open the text explanation of the report |
 
 ## 1. Scenario
 
@@ -47,6 +58,12 @@ editor, quit the app or load the template. Choose **No** to keep editing.
 A failed save keeps the draft open. Saving a valid draft leaves the active
 scenario unchanged.
 
+An open editor follows each project, scenario or demo you load, and each edit or
+variant you apply. If you changed its text, the app asks before it replaces the
+text. Choose **Cancel** to keep the draft.
+
+**Open Project...** and **Save Project As...** are also on this tab.
+
 ## 2. Compare Routes
 
 **Compare Selected Routes** and **Pareto Frontier** use the selected route
@@ -54,6 +71,12 @@ file or folder; otherwise they use routes embedded in the scenario. **Evaluate
 Embedded Routes** always uses embedded routes. Reports show separate metrics
 per declared route and never merge currencies into a composite score; a
 ranking appears only when the scenario declares an objective with guardrails.
+
+Compare and Pareto keep the selected route file or folder when you apply edits
+or a variant. Choose **Use Embedded** to go back to the routes in the scenario.
+After an edit, a variant or a new route selection, the report is cleared because
+it no longer matches the inputs. Run the analysis again. A change that is
+rejected keeps the current report.
 
 **Portfolio Batch** evaluates each JSON scenario file in a chosen directory
 with bounded enumeration, per-file results, unresolved precedence, and
@@ -71,20 +94,24 @@ the dialog is open, reopen it to capture the new inputs.
 
 This tab groups the assumption analyses on the declared data:
 
-- **Vary declared inputs:** Sensitivity, Transaction Sweep, Transaction Grid
-  (two distinct transaction fields), and the two-parameter Stress Grid.
-- **Declared assumption analyses:** Cost Ledger (unrounded sender-cost
+- **Vary one or two declared inputs:** one table with a row each for
+  Sensitivity, Stress Grid, Transaction Sweep and Transaction Grid. Enter
+  comma-separated values. The one-input and two-input rows of a pair share the
+  first input.
+- **Look inside the embedded routes:** Cost Ledger (unrounded sender-cost
   components with currencies), Deadline Profile (exact success and resolution
   probabilities over time), Outcome Ledger (probability-weighted
   contributions), Guardrail Headroom (signed margins), Loss Profile
   (principal-loss exceedance), Feasible Amount (minimum amounts on the
   declared precision grid), and Break-even Check (whole-volume costs around
-  declared crossovers).
-- **Targets and quantiles:** Deadline Target finds the earliest declared time
+  declared crossovers). In the same group, Deadline Target finds the earliest declared time
   meeting a requested delivery probability and marks unreachable rows instead
   of inventing times; Resolution Quantiles reports exact discrete final-state
   times.
-- **Baseline comparison:** select a baseline scenario JSON and **Run Diff**
+- **Find an input that meets your constraints:** Target Search checks every
+  candidate value you list against every constraint. Robustness runs the base
+  scenario and every derived variant of a project.
+- **Compare with a baseline scenario:** select a baseline scenario JSON and **Run Diff**
   compares the active scenario (candidate, after) against it (before).
   Currencies, precisions, and rounding must match; deltas are candidate minus
   baseline.
@@ -99,18 +126,24 @@ rewritten, and **Save Project As...** copies it unmodified.
 
 ## 4. Report
 
-The preview shows Markdown, JSON, or CSV for the current report; a format an
-analysis does not support (CSV for Pareto, for example) explains itself
-instead of exporting. **Explain Report** (or `Ctrl+H`) opens the text-first
-Markdown explanation that defines currencies, units, and metrics. **Save
-Report...** is the only action that writes a report file, after you choose a
-path in the save dialog. Report destinations that would replace a tracked
+The **Charts** view shows the headline and the charts. The **Text** view shows
+the same report as Markdown, JSON or CSV, with a search box. Some analyses have
+no CSV form, for example Pareto and portfolio batches. The view then explains
+which format to choose, and you do not need to run the analysis again.
+
+**Save as Web Page...** writes the report as one HTML file and opens it in your
+browser. The file has no script and no external reference. **Explain Report**
+(or `Ctrl+H`) opens the Markdown explanation that defines currencies, units and
+metrics. **Save Report...** writes the selected text format. Each action writes only
+after you choose a path in the save dialog. Report destinations that would replace a tracked
 scenario or route input, including symlinks, hard links, and paths inside a
 selected route folder, are rejected before anything is written, and a failed
 save preserves any previous report file. **Export Evidence...** writes the
 current report as a self-explaining evidence document; while a project is
 open it also lists every project input with its verified SHA-256 under
-`inputs.project_inputs`, as `corridorlab project run --evidence` does.
+`inputs.project_inputs`, as `corridorlab project run --evidence` does. The
+document also says whether the report used your route selection or the embedded
+routes.
 
 The GUI calls Corridor Lab library functions directly. It does not start a
 subprocess, fetch live data, send telemetry, or persist state. For a headless
@@ -122,4 +155,4 @@ corridorlab-gui --smoke-test
 
 ## Transaction sweeps
 
-Choose a transaction field from the read-only selector, enter comma-separated decimal values, and select **Sweep**. It uses embedded routes and previews a bounded what-if report in all three formats. The active scenario stays unchanged, including after an invalid sweep. Save Report explicitly exports the current result.
+Choose a transaction field, enter comma-separated decimal values, and select **Sweep**. It uses embedded routes and previews a bounded what-if report in every format. The active scenario stays unchanged, including after an invalid sweep. Save Report explicitly exports the current result.
