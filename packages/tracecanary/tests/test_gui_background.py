@@ -120,6 +120,41 @@ class BatchWindowBackgroundTests(unittest.TestCase):
             # after-callback can apply the stale result to a closed window.
             self.assertTrue(window._batch_job is None or window._batch_job.finished())
 
+    def test_a_result_is_shown_only_for_the_selected_files(self):
+        import tkinter as tk
+        from tkinter import filedialog, messagebox, ttk
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root_path = Path(temporary)
+            _write_bundle(root_path)
+            root = tk.Tk()
+            self.addCleanup(root.destroy)
+            window = TraceCanaryWindow(tk, ttk, filedialog, messagebox)
+            window._contract.set(str(root_path / "contract.json"))
+            window._input.set(str(root_path / "safe-export.json"))
+            window._check()
+            self.assertEqual(window._result.status, "pass")
+            window._input.set(window._input.get())
+            self.assertIsNotNone(window._result, "the same selection keeps its result")
+            window._input.set(str(root_path / "leaked-prompt.json"))
+            self.assertIsNone(window._result)
+            self.assertEqual(window._report.get("1.0", "end").strip(), "")
+            self.assertIn("selection changed", window._status.get())
+            window._save()
+            self.assertEqual(window._status.get(), "Status: run an action before saving")
+
+            window._batch_dir.set(str(root_path))
+            window._batch()
+            window._batch_dir.set(str(root_path / "other"))
+            deadline = time.monotonic() + 30
+            while window._batch_job is not None and time.monotonic() < deadline:
+                root.update()
+                time.sleep(0.01)
+            self.assertIsNone(window._batch_job)
+            self.assertIsNone(window._result)
+            self.assertIn("was not kept", window._status.get())
+            self.assertEqual(str(window._batch_button.cget("state")), "normal")
+
     def test_repeated_batch_runs_re_enable_and_rerun(self):
         import tkinter as tk
         from tkinter import filedialog, messagebox, ttk

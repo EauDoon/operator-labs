@@ -17,6 +17,7 @@ DEFAULT_MAX_BATCH_FILES = 256
 # the loader, CLI and desktop review, and the desktop draft editor.
 CONTRACT_MAX_BYTES = 1_000_000
 CONTRACT_MAX_DEPTH = 50
+COMPARISON_MODES = ("aggregate", "span_identity")
 
 
 class ContractError(ValueError):
@@ -34,6 +35,7 @@ class Canary:
 class RetainedField:
     scope: str
     key: str
+    preserve_value: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,7 @@ class Contract:
     max_input_bytes: int
     max_nesting: int
     max_batch_files: int
+    comparison_mode: str = "aggregate"
 
 
 def load_contract(path: Path) -> Contract:
@@ -69,6 +72,7 @@ def parse_contract(raw: Any) -> Contract:
         "forbidden_attribute_key_prefixes",
         "forbidden_path_prefixes",
         "required_retained_fields",
+        "comparison_mode",
         "limits",
     }
     unknown = set(raw) - allowed
@@ -88,6 +92,8 @@ def parse_contract(raw: Any) -> Contract:
     keys = _string_list(raw.get("forbidden_attribute_keys", []), "forbidden_attribute_keys")
     key_prefixes = _string_list(raw.get("forbidden_attribute_key_prefixes", []), "forbidden_attribute_key_prefixes")
     paths = _string_list(raw.get("forbidden_path_prefixes", []), "forbidden_path_prefixes")
+    comparison_mode = raw.get("comparison_mode", "aggregate")
+    require_comparison_mode(comparison_mode, retained)
     if any(not item.startswith("/") for item in paths):
         raise ContractError("forbidden path prefixes must be JSON pointers")
     _reject_reportable_canary_values(canaries, retained, keys, key_prefixes, paths)
@@ -103,6 +109,7 @@ def parse_contract(raw: Any) -> Contract:
         max_input_bytes=max_bytes,
         max_nesting=max_nesting,
         max_batch_files=max_batch_files,
+        comparison_mode=comparison_mode,
     )
 
 
@@ -143,15 +150,25 @@ def _parse_canaries(value: Any) -> tuple[Canary, ...]:
     return tuple(result)
 
 
+def require_comparison_mode(mode: Any, retained: tuple[RetainedField, ...]) -> None:
+    """Refuse a mode that would silently compare less than the contract asks for."""
+    if not isinstance(mode, str) or mode not in COMPARISON_MODES:
+        raise ContractError("comparison_mode must be aggregate or span_identity")
+    if mode != "span_identity" and any(field.preserve_value for field in retained):
+        raise ContractError("preserve_value requires comparison_mode span_identity")
+
+
 def _parse_retained(value: Any) -> tuple[RetainedField, ...]:
     if not isinstance(value, list):
         raise ContractError("required_retained_fields must be a list")
     result: list[RetainedField] = []
     seen: set[tuple[str, str]] = set()
     for item in value:
-        if not isinstance(item, dict) or set(item) != {"scope", "key"}:
-            raise ContractError("each required retained field must contain scope and key")
-        scope, key = item["scope"], item["key"]
+        if not isinstance(item, dict) or not {"scope", "key"} <= set(item) <= {"scope", "key", "preserve_value"}:
+            raise ContractError("each required retained field must contain scope and key, and may contain preserve_value")
+        scope, key, preserve_value = item["scope"], item["key"], item.get("preserve_value", False)
+        if not isinstance(preserve_value, bool):
+            raise ContractError("preserve_value must be true or false")
         if (not isinstance(scope, str) or scope not in {"resource", "scope", "span", "event", "link"}
                 or not isinstance(key, str) or not key):
             raise ContractError("retained field scope or key is invalid")
@@ -159,7 +176,7 @@ def _parse_retained(value: Any) -> tuple[RetainedField, ...]:
         if (scope, key) in seen:
             raise ContractError("required retained fields must be unique")
         seen.add((scope, key))
-        result.append(RetainedField(scope, key))
+        result.append(RetainedField(scope, key, preserve_value))
     return tuple(result)
 
 

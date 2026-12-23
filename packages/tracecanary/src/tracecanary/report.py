@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypedDict
@@ -34,6 +35,16 @@ class ViolationDict(TypedDict):
     scope: NotRequired[str]
 
 
+class ComparisonSummary(TypedDict):
+    mode: Literal["span_identity"]
+    comparable: bool
+    baseline_spans: NotRequired[int]
+    candidate_spans: NotRequired[int]
+    matched_spans: NotRequired[int]
+    removed_spans: NotRequired[int]
+    added_spans: NotRequired[int]
+
+
 class Report(TypedDict):
     contract_version: str
     mode: ReportMode
@@ -48,6 +59,7 @@ class Report(TypedDict):
     control: NotRequired[dict[str, Any]]
     population_gate: NotRequired[dict[str, Any]]
     dropped_telemetry: NotRequired[dict[str, Any]]
+    comparison: NotRequired[ComparisonSummary]
 
 
 class BatchItem(TypedDict):
@@ -99,7 +111,7 @@ def summarize(violations: list[Violation]) -> ReportSummary:
         "forbidden_attributes": sum(issue.code == "TC002" for issue in violations),
         "forbidden_paths": sum(issue.code == "TC003" for issue in violations),
         "missing_retained_fields": sum(issue.code == "TC004" for issue in violations),
-        "baseline_regressions": sum(issue.code == "TC005" for issue in violations),
+        "baseline_regressions": sum(issue.code in {"TC005", "TC008", "TC009"} for issue in violations),
         "total": len(violations),
     }
 
@@ -150,7 +162,9 @@ def render_json(report: Report | BatchReport) -> str:
 def render_batch_human(report: BatchReport) -> str:
     """Render the per-item batch rollup shared by CLI and desktop output."""
     lines = [f"TraceCanary batch: {report['status'].upper()} ({len(report['items'])} file(s))"]
-    lines.extend(f"- {item['id']}: {item['status']}" for item in report["items"])
+    # JSON quoting keeps a file name with a newline on its own line.
+    lines.extend(f"- {item['id']}: {item['status']}" + (f" {json.dumps(item['path'], ensure_ascii=False)}" if "path" in item else "")
+                 for item in report["items"])
     if "coverage_summary" in report:
         summary = report["coverage_summary"]
         lines.append(f"Coverage: {summary['validated_items']} validated item(s); {summary['unresolved_items']} unresolved item(s); {summary['excluded_items']} invalid item(s) excluded.")
@@ -182,11 +196,18 @@ def render_human(report: Report) -> str:
     if "coverage_diff" in report:
         for field in report["coverage_diff"]["fields"]:
             lines.append(f"{field['id']}: {field['baseline_present']}/{field['baseline_entities']} -> {field['candidate_present']}/{field['candidate_entities']}; rate delta {field['rate_delta']}")
+    if "comparison" in report:
+        matching = report["comparison"]
+        lines.append(f"Span matching: {matching['matched_spans']} matched; {matching['removed_spans']} removed; {matching['added_spans']} added."
+                     if matching["comparable"] else "Span matching: not possible.")
     if "coverage_gate" in report:
         lines.append(f"Explicit minimum retained-field ratio: {report['coverage_gate']['minimum_ratio']}.")
     if "inspection" in report:
         inspection = report["inspection"]
         lines.append(f"Contract checks: {inspection['canary_count']} canaries, {len(inspection['required_fields'])} retained fields.")
+        if "comparison_mode" in inspection:
+            preserved = sum("preserve_value" in field for field in inspection["required_fields"])
+            lines.append(f"Baseline comparison: spans matched by identifier; {preserved} fields must keep their value.")
         lines.append(f"Direct retention conflicts: {len(inspection['retention_conflicts'])}. No canary values or field keys are displayed.")
     for item in report["violations"]:
         detail = item["message"]

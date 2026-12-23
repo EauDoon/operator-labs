@@ -39,6 +39,35 @@ def _iter_batch_files(root: Path, recursive: bool) -> Iterator[Path]:
             yield item
 
 
+def batch_files(contract: Contract, input_dir: Path, recursive: bool, option: str = "--input-dir") -> dict[str, Path]:
+    """The JSON exports of a directory by relative POSIX name, in report order.
+
+    Symlinked files are left out, and more files than the contract allows is
+    an error raised before any of them is read.
+    """
+    try:
+        if not input_dir.is_dir():
+            raise InputError(f"{option} must be a directory")
+        root = input_dir.resolve()
+        files: dict[str, Path] = {}
+        for item in _iter_batch_files(root, recursive):
+            if item.is_file() and not item.is_symlink() and item.resolve().is_relative_to(root):
+                files[item.relative_to(root).as_posix()] = item
+                if len(files) > contract.max_batch_files:
+                    raise InputError(f"batch input exceeds the {contract.max_batch_files}-file limit")
+    except InputError:
+        raise
+    except OSError as exc:
+        raise InputError("batch input cannot be read") from exc
+    return {name: files[name] for name in sorted(files, key=lambda name: (name.casefold(), name))}
+
+
+def combined_status(items: list[BatchItem]) -> Status:
+    """One unresolved item makes the whole batch unresolved; then a regression wins."""
+    statuses = {item["status"] for item in items}
+    return "unresolved" if "unresolved" in statuses else "regression" if "regression" in statuses else "pass"
+
+
 def run_batch(
     contract: Contract,
     input_dir: Path,
@@ -65,34 +94,12 @@ def run_batch(
         raise InputError("batch coverage does not accept a baseline")
     if baseline is not None and check_trace(contract, baseline)["status"] != "pass":
         raise InputError("batch baseline does not satisfy the contract")
-    try:
-        if not input_dir.is_dir():
-            raise InputError("--input-dir must be a directory")
-        root = input_dir.resolve()
-        paths: list[Path] = []
-        for item in _iter_batch_files(root, recursive):
-            if item.is_file() and not item.is_symlink() and item.resolve().is_relative_to(root):
-                paths.append(item)
-                if len(paths) > contract.max_batch_files:
-                    break
-        paths.sort(
-            key=lambda item: (
-                item.relative_to(root).as_posix().casefold(),
-                item.relative_to(root).as_posix(),
-            ),
-        )
-    except InputError:
-        raise
-    except OSError as exc:
-        raise InputError("batch input cannot be read") from exc
-    if not paths:
+    files = batch_files(contract, input_dir, recursive)
+    if not files:
         raise InputError("batch input contains no JSON files")
-    if len(paths) > contract.max_batch_files:
-        raise InputError(f"batch input exceeds the {contract.max_batch_files}-file limit")
     items: list[BatchItem] = []
-    for index, path in enumerate(paths, start=1):
+    for index, (relative, path) in enumerate(files.items(), start=1):
         item_id = f"item-{index:04d}"
-        relative = path.relative_to(root).as_posix()
         try:
             payload = _load_trace(path, contract)
             if minimum_ratio is not None:
@@ -126,9 +133,8 @@ def run_batch(
         if include_paths:
             item["path"] = relative
         items.append(item)
-    statuses = {item["status"] for item in items}
-    status: Status = "unresolved" if "unresolved" in statuses else "regression" if "regression" in statuses else "pass"
-    batch_report: BatchReport = {"batch_version": "tracecanary.batch/v1", "contract_version": contract.contract_version, "status": status, "items": items}
+    batch_report: BatchReport = {"batch_version": "tracecanary.batch/v1", "contract_version": contract.contract_version,
+                                 "status": combined_status(items), "items": items}
     if coverage:
         valid = [item["report"]["coverage"] for item in items if "coverage" in item["report"]]
         fields = []

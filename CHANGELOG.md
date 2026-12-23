@@ -24,6 +24,10 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- TraceCanary clears a desktop result when another file is selected, and does not show a background result whose files are no longer selected.
+
+- The `human` output of TraceCanary batches shows file names when `--include-paths` is set. It ignored the option before.
+
 - TraceCanary contract review also flags a canary value that occurs in the wording of web pages or finding explanations.
 
 - The TraceCanary desktop app withholds the result of a check or a batch, and the message of a failed one, when its text holds a declared canary value. The command line already did this for batches.
@@ -88,6 +92,10 @@ are now deprecated; see the deprecation note at the top of each.
 - Corridor Lab runs each selected project variant once and preserves the first requested order when a name is repeated.
 
 ### Added
+
+- `tracecanary diff-dir` compares two directories of exports, paired by file name. A file without a counterpart makes the result unresolved (`TC007`).
+
+- A TraceCanary contract can set `comparison_mode` to `span_identity`. Each baseline span is then matched by its identifiers, so a required field that moves to another span no longer passes. `preserve_value` also protects the value of a required field. The new codes are `TC008`, `TC009` and `TC903`. Contracts without these settings keep their results and report shape.
 
 - Both tools can write a report as a web page. Use `--format html`, or give `--output` a name that ends in `.html`. The page is one file with charts, no script and no external reference.
 

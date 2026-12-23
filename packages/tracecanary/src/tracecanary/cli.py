@@ -16,6 +16,7 @@ from tracecanary.checker import check_trace
 from tracecanary.comparison import diff_traces
 from tracecanary.contract import CONTRACT_MAX_BYTES, CONTRACT_MAX_DEPTH, Contract, ContractError, load_contract
 from tracecanary.coverage import coverage_report
+from tracecanary.directory import diff_directories
 from tracecanary.findings import FINDINGS, explain, render_findings
 from tracecanary.fixture import write_bundle
 from tracecanary.inspection import (
@@ -163,6 +164,13 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument("--baseline", required=True, type=_cli_path, help="baseline OTLP/HTTP JSON trace export")
     diff.add_argument("--candidate", required=True, type=_cli_path, help="candidate OTLP/HTTP JSON trace export")
     _add_format(diff, "human")
+    directory_diff = commands.add_parser("diff-dir", help="compare the files of a baseline and a candidate directory by name")
+    directory_diff.add_argument("--contract", required=True, type=_cli_path, help="TraceCanary contract JSON file")
+    directory_diff.add_argument("--baseline-dir", required=True, type=_cli_path, help="directory of baseline exports")
+    directory_diff.add_argument("--candidate-dir", required=True, type=_cli_path, help="directory of candidate exports with the same file names")
+    directory_diff.add_argument("--recursive", action="store_true", help="include *.json files in subdirectories, matched by relative path")
+    directory_diff.add_argument("--include-paths", action="store_true", help="include relative POSIX paths in reports")
+    _add_format(directory_diff, "json", ("human", "json", "html", "sarif", "junit"))
     batch = commands.add_parser("batch", help="check a bounded directory of OTLP trace exports")
     batch.add_argument("--contract", required=True, type=_cli_path, help="TraceCanary contract JSON file")
     batch.add_argument(
@@ -186,7 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
     batch_coverage.add_argument("--population-scope", choices=("resource", "scope", "span", "event", "link"))
     batch_coverage.add_argument("--population-minimum", type=_cli_integer)
     _add_format(batch_coverage, "json")
-    for command in (validate, check, diff, batch, coverage, inspect, gate, rate_diff, matrix, batch_coverage, control, population, dropped):
+    for command in (validate, check, diff, directory_diff, batch, coverage, inspect, gate, rate_diff, matrix, batch_coverage, control, population, dropped):
         command.add_argument("--output", type=_cli_path, help="write a UTF-8 report atomically; cannot replace inputs")
     study = commands.add_parser("rehearsal", help="design and replay a fictional retention experiment")
     study_commands = study.add_subparsers(dest="study_action", required=True)
@@ -332,6 +340,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "contract":
             return _contract_authoring(args)
         protect_inputs(args.output, [getattr(args, name) for name in ("contract", "input", "baseline", "candidate") if getattr(args, name, None) is not None], getattr(args, "input_dir", None))
+        for directory in (getattr(args, "baseline_dir", None), getattr(args, "candidate_dir", None)):
+            protect_inputs(args.output, [], directory)
         contract = load_contract(args.contract)
         canary_values = tuple(canary.value for canary in contract.canaries)
         if args.command == "validate":
@@ -361,6 +371,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = diff_traces(contract, _load_trace(args.baseline, contract), _load_trace(args.candidate, contract))
             _print(report, args.format, args.output, canary_values)
             return _status_exit(report["status"])
+        elif args.command == "diff-dir":
+            paired = diff_directories(contract, args.baseline_dir, args.candidate_dir,
+                                      recursive=args.recursive, include_paths=args.include_paths)
+            _print_batch(paired, args.format, canary_values, args.output)
+            return _status_exit(paired["status"])
         else:
             baseline = _load_trace(args.baseline, contract) if getattr(args, "baseline", None) is not None else None
             population_scope = getattr(args, "population_scope", None)

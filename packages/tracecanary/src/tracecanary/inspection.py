@@ -111,10 +111,13 @@ def inspect_contract(contract: Contract):
         "forbidden_key_prefix_count": len(contract.forbidden_attribute_key_prefixes),
         "forbidden_path_prefix_count": len(contract.forbidden_path_prefixes),
         "required_fields": [{"id": f"required-{index:04d}", "scope": field.scope}
+                            | ({"preserve_value": True} if field.preserve_value else {})
                             for index, field in enumerate(contract.required_retained_fields, 1)],
         "retention_conflicts": conflicts,
         "limits": {"max_input_bytes": contract.max_input_bytes, "max_nesting": contract.max_nesting,
                    "max_batch_files": contract.max_batch_files}}
+    if contract.comparison_mode != "aggregate":
+        report["inspection"]["comparison_mode"] = contract.comparison_mode
     return _privacy_checked(contract, report)
 
 

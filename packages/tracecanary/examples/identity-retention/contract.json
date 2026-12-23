@@ -1,0 +1,18 @@
+{
+  "contract_version": "tracecanary/v1",
+  "semantic_conventions_version": "opentelemetry/semconv/1.43.0",
+  "canaries": [
+    {
+      "label": "fixture",
+      "category": "test",
+      "value": "TCANARY_IDENTITY_FIXTURE_123"
+    }
+  ],
+  "required_retained_fields": [
+    {
+      "scope": "span",
+      "key": "http.request.method"
+    }
+  ],
+  "comparison_mode": "span_identity"
+}

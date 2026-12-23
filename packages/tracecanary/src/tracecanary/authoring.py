@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, get_args
 
-from tracecanary.contract import DEFAULT_MAX_BATCH_FILES, ContractError, parse_contract
+from tracecanary.contract import DEFAULT_MAX_BATCH_FILES, Contract, ContractError, parse_contract
 from tracecanary.report import (
     BatchReport,
     Report,
@@ -54,7 +54,7 @@ _VOCABULARY_STATUSES: tuple[Status, ...] = ("pass", "regression", "unresolved")
 # source against this list.
 REPORT_CODES = (
     "TC000", "TC001", "TC002", "TC003", "TC004", "TC005", "TC006",
-    "TC010", "TC011", "TC012", "TC013", "TC014", "TC900", "TC901", "TC902",
+    "TC007", "TC008", "TC009", "TC010", "TC011", "TC012", "TC013", "TC014", "TC900", "TC901", "TC902", "TC903",
     "GUI001", "GUI002", "GUI003", "GUI004", "GUI005", "GUI006", "GUI007", "GUI008",
 )
 # Per-report identifiers whose numbering depends on the draft; they are
@@ -156,6 +156,7 @@ def _fixture_report_text() -> tuple[str, set[str]]:
     from tracecanary.checker import check_trace
     from tracecanary.comparison import diff_traces
     from tracecanary.coverage import coverage_report
+    from tracecanary.directory import diff_directories
     from tracecanary.fixture import bundle
     from tracecanary.html_report import page_text, render_html
     from tracecanary.inspection import (
@@ -209,8 +210,22 @@ def _fixture_report_text() -> tuple[str, set[str]]:
         add(population_gate(contract, payload, "span", 1_000_000))
         add(dropped_telemetry(contract, payload, require_zero=True))
 
+    comparisons = _identity_comparisons(raw_contract, safe)
+    for selected, before, after in comparisons:
+        add(inspect_contract(selected))
+        add(diff_traces(selected, before, after))
+    identity_contract = comparisons[0][0]
+
     with tempfile.TemporaryDirectory(prefix="tracecanary-vocabulary-") as temporary:
-        exports = Path(temporary)
+        exports = Path(temporary) / "exports"
+        baselines, candidates_dir = Path(temporary) / "baseline", Path(temporary) / "candidate"
+        for directory in (exports, baselines, candidates_dir):
+            directory.mkdir()
+        for index, (_, before, after) in enumerate(comparisons):
+            (baselines / f"p{index}.json").write_text(json.dumps(before), encoding="utf-8")
+            (candidates_dir / f"p{index}.json").write_text(json.dumps(after), encoding="utf-8")
+        for directory, name in ((baselines, "removed.json"), (candidates_dir, "added.json"), (baselines, "broken.json"), (candidates_dir, "broken.json")):
+            (directory / name).write_text("{}", encoding="utf-8")
         for index, name in enumerate(sorted(files)):
             if name != "contract.json":
                 (exports / f"e{index}.json").write_text(json.dumps(files[name]), encoding="utf-8")
@@ -219,6 +234,8 @@ def _fixture_report_text() -> tuple[str, set[str]]:
             run_batch(contract, exports, False, False, safe),
             run_batch(contract, exports, False, False, coverage=True, minimum_ratio="1",
                       population_scope="span", population_minimum=1_000_000),
+            diff_directories(contract, baselines, candidates_dir),
+            diff_directories(identity_contract, baselines, candidates_dir),
         )
         for batch in batches:
             parts.extend((render_batch_human(batch), render_json(batch), render_sarif(batch), render_junit(batch),
@@ -235,6 +252,8 @@ def _fixture_report_text() -> tuple[str, set[str]]:
             run_campaign(contract, baseline_payload=safe, candidates=[
                 ("candidate", exports / f"e{sorted(files).index('safe-export.json')}.json")]),
             run_campaign(contract, baseline_payload=safe, candidates=candidates),
+            run_campaign(identity_contract, baseline_payload=comparisons[0][1],
+                         candidates=[(f"candidate-{index}", candidates_dir / f"p{index}.json") for index in range(len(comparisons))]),
         )
     for campaign in campaigns:
         parts.extend((render_json(campaign), render_campaign_human(campaign), render_json(campaign_summary(campaign)),
@@ -250,6 +269,48 @@ def _fixture_report_text() -> tuple[str, set[str]]:
     parts.extend((render_json(review), render_review_human(review), page_text(render_html(review))))
     configuration.update(draft["forbidden_attribute_keys"] + draft["forbidden_path_prefixes"])
     return "\n".join(parts), configuration
+
+
+def _identity_comparisons(
+    raw_contract: dict[str, Any], safe: dict[str, Any],
+) -> list[tuple[Contract, dict[str, Any], dict[str, Any]]]:
+    """Contracts that match spans, with the trace pairs that raise each finding."""
+
+    def requiring(*scopes: str) -> Contract:
+        fields = [{**field, "preserve_value": True} for field in raw_contract["required_retained_fields"] if field["scope"] in scopes]
+        return parse_contract({**raw_contract, "comparison_mode": "span_identity", "required_retained_fields": fields})
+
+    def variant(edit: Any = None) -> dict[str, Any]:
+        payload = json.loads(json.dumps(safe))
+        for number, span in enumerate(_spans(payload), 1):
+            span.update(traceId=f"{number:032x}", spanId=f"{number:016x}")
+            if edit is not None:
+                edit(span)
+        return payload
+
+    def change_values(span: dict[str, Any]) -> None:
+        for item in span["attributes"]:
+            item["value"] = {"stringValue": "changed"}
+
+    before = variant()
+    empty = variant()
+    for resource in empty["resourceSpans"]:
+        for scope in resource["scopeSpans"]:
+            scope["spans"] = []
+    every = requiring("resource", "scope", "span", "event", "link")
+    return [
+        (every, before, before),
+        (every, before, variant(lambda span: span.update(attributes=[]))),
+        (every, before, variant(change_values)),
+        (every, before, empty),
+        (every, before, variant(lambda span: span.pop("spanId"))),
+        (requiring("resource"), empty, before),
+        (requiring(), {"resourceSpans": []}, before),
+    ]
+
+
+def _spans(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    return [span for resource in payload["resourceSpans"] for scope in resource["scopeSpans"] for span in scope["spans"]]
 
 
 def _review_findings_draft(raw_contract: dict[str, Any]) -> dict[str, Any]:
