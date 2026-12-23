@@ -106,6 +106,7 @@ class StarterPaths:
     sparse: Path
     invalid: Path
     batch_dir: Path
+    control: Path
 
 
 @dataclass(frozen=True)
@@ -254,6 +255,7 @@ class TraceCanaryController:
             sparse=directory / "sparse-retention.json",
             invalid=directory / "invalid-export.json",
             batch_dir=directory,
+            control=directory / "positive-control.json",
         )
         return self._run(
             "starter",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ from tracecanary.checker import check_trace
 from tracecanary.comparison import diff_traces
 from tracecanary.contract import CONTRACT_MAX_BYTES, CONTRACT_MAX_DEPTH, Contract, ContractError, load_contract
 from tracecanary.coverage import coverage_report
+from tracecanary.findings import FINDINGS, explain, render_findings
 from tracecanary.fixture import write_bundle
 from tracecanary.inspection import (
     control_check,
@@ -92,6 +93,19 @@ def _cli_integer(value: str) -> int:
     return int(value)
 
 
+def _add_format(parser: argparse.ArgumentParser, default: str, choices: tuple[str, ...] = ("human", "json", "html")) -> None:
+    parser.add_argument("--format", choices=choices, default=None,
+                        help=f"report format (default: {default}, or html when --output ends in .html)")
+    parser.set_defaults(default_format=default)
+
+
+def _resolve_format(args: argparse.Namespace) -> None:
+    """Fill in the format of a command that was called without ``--format``."""
+    if getattr(args, "format", None) is None and hasattr(args, "default_format"):
+        output = getattr(args, "output", None)
+        args.format = "html" if output is not None and output.suffix.lower() in {".html", ".htm"} else args.default_format
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _ArgumentParser(
         prog="tracecanary",
@@ -103,52 +117,52 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True, parser_class=_ArgumentParser)
     validate = commands.add_parser("validate", help="validate a TraceCanary contract")
     validate.add_argument("contract", type=_cli_path, help="TraceCanary contract JSON file")
-    validate.add_argument("--format", choices=("human", "json"), default="human", help="report format (default: human)")
+    _add_format(validate, "human")
     inspect = commands.add_parser("inspect-contract", help="inspect value-free check inventory and direct conflicts")
     inspect.add_argument("contract", type=_cli_path)
-    inspect.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(inspect, "human")
     check = commands.add_parser("check", help="check one OTLP trace export")
     check.add_argument("--contract", required=True, type=_cli_path, help="TraceCanary contract JSON file")
     check.add_argument("--input", required=True, type=_cli_path, help="OTLP/HTTP JSON trace export")
-    check.add_argument("--format", choices=("human", "json"), default="human", help="report format (default: human)")
+    _add_format(check, "human")
     control = commands.add_parser("control-check", help="verify every canary occurs in an unsanitized synthetic positive control")
     control.add_argument("--contract", required=True, type=_cli_path)
     control.add_argument("--input", required=True, type=_cli_path)
-    control.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(control, "human")
     population = commands.add_parser("population-gate", help="require an explicit minimum entity population")
     population.add_argument("--contract", required=True, type=_cli_path)
     population.add_argument("--input", required=True, type=_cli_path)
     population.add_argument("--scope", required=True, choices=("resource", "scope", "span", "event", "link"))
     population.add_argument("--minimum", required=True, type=_cli_integer)
-    population.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(population, "human")
     dropped = commands.add_parser("dropped-telemetry", help="inspect declared dropped counters and optionally require zero")
     dropped.add_argument("--contract", required=True, type=_cli_path)
     dropped.add_argument("--input", required=True, type=_cli_path)
     dropped.add_argument("--require-zero", action="store_true")
-    dropped.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(dropped, "human")
     coverage = commands.add_parser("coverage", help="show value-free entity and required-field coverage")
     coverage.add_argument("--contract", required=True, type=_cli_path)
     coverage.add_argument("--input", required=True, type=_cli_path)
-    coverage.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(coverage, "human")
     matrix = commands.add_parser("retention-matrix", help="locate missing retained fields by safe entity pointer")
     matrix.add_argument("--contract", required=True, type=_cli_path)
     matrix.add_argument("--input", required=True, type=_cli_path)
-    matrix.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(matrix, "human")
     gate = commands.add_parser("coverage-gate", help="require an explicit per-entity retained-field ratio")
     gate.add_argument("--contract", required=True, type=_cli_path)
     gate.add_argument("--input", required=True, type=_cli_path)
     gate.add_argument("--minimum-ratio", required=True)
-    gate.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(gate, "human")
     rate_diff = commands.add_parser("coverage-diff", help="compare exact retained-field rates across populations")
     rate_diff.add_argument("--contract", required=True, type=_cli_path)
     rate_diff.add_argument("--baseline", required=True, type=_cli_path)
     rate_diff.add_argument("--candidate", required=True, type=_cli_path)
-    rate_diff.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(rate_diff, "human")
     diff = commands.add_parser("diff", help="compare a baseline and a candidate OTLP trace export")
     diff.add_argument("--contract", required=True, type=_cli_path, help="TraceCanary contract JSON file")
     diff.add_argument("--baseline", required=True, type=_cli_path, help="baseline OTLP/HTTP JSON trace export")
     diff.add_argument("--candidate", required=True, type=_cli_path, help="candidate OTLP/HTTP JSON trace export")
-    diff.add_argument("--format", choices=("human", "json"), default="human", help="report format (default: human)")
+    _add_format(diff, "human")
     batch = commands.add_parser("batch", help="check a bounded directory of OTLP trace exports")
     batch.add_argument("--contract", required=True, type=_cli_path, help="TraceCanary contract JSON file")
     batch.add_argument(
@@ -162,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--include-paths", action="store_true", help="include input-relative POSIX paths in reports")
     batch.add_argument("--population-scope", choices=("resource", "scope", "span", "event", "link"), help="apply an explicit population gate to every valid file")
     batch.add_argument("--population-minimum", type=_cli_integer)
-    batch.add_argument("--format", choices=("human", "json", "sarif", "junit"), default="json", help="report format (default: json)")
+    _add_format(batch, "json", ("human", "json", "html", "sarif", "junit"))
     batch_coverage = commands.add_parser("coverage-batch", help="aggregate coverage counts across a bounded directory")
     batch_coverage.add_argument("--contract", required=True, type=_cli_path)
     batch_coverage.add_argument("--input-dir", required=True, type=_cli_path)
@@ -171,7 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
     batch_coverage.add_argument("--minimum-ratio", help="require this exact retained-field ratio in every file")
     batch_coverage.add_argument("--population-scope", choices=("resource", "scope", "span", "event", "link"))
     batch_coverage.add_argument("--population-minimum", type=_cli_integer)
-    batch_coverage.add_argument("--format", choices=("human", "json"), default="json")
+    _add_format(batch_coverage, "json")
     for command in (validate, check, diff, batch, coverage, inspect, gate, rate_diff, matrix, batch_coverage, control, population, dropped):
         command.add_argument("--output", type=_cli_path, help="write a UTF-8 report atomically; cannot replace inputs")
     study = commands.add_parser("rehearsal", help="design and replay a fictional retention experiment")
@@ -203,6 +217,9 @@ def build_parser() -> argparse.ArgumentParser:
     repair.add_argument("recipe", type=_cli_path)
     repair.add_argument("--candidate", required=True, help="local candidate name in the recipe")
     repair.add_argument("--output", required=True, type=_cli_path, help="new recipe file for the verified proposal")
+
+    meaning = commands.add_parser("explain", help="explain finding codes and what to do next")
+    meaning.add_argument("codes", nargs="*", metavar="CODE", help="finding codes such as TC001 (default: every code)")
 
     fixture = commands.add_parser("fixture", help="write synthetic fixtures")
     fixture_commands = fixture.add_subparsers(dest="fixture_command", required=True, parser_class=_ArgumentParser)
@@ -255,14 +272,13 @@ def build_parser() -> argparse.ArgumentParser:
     campaign_run.add_argument("--save-summary", type=_cli_path, help="explicitly save the value-free summary to this JSON path")
     campaign_run.add_argument("--save-evidence", type=_cli_path,
                               help="explicitly save the value-free tracecanary.evidence/v1 document to this JSON path")
-    campaign_run.add_argument("--format", choices=("json", "human"), default="json",
-                              help="campaign report format (default: json)")
+    _add_format(campaign_run, "json")
     campaign_run.add_argument("--output", type=_cli_path,
                               help="write the campaign report atomically to this path instead of stdout")
     campaign_compare = campaign_commands.add_parser("compare", help="compare two saved value-free campaign summaries")
     campaign_compare.add_argument("baseline_summary", type=_cli_path)
     campaign_compare.add_argument("candidate_summary", type=_cli_path)
-    campaign_compare.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(campaign_compare, "human")
     campaign_compare.add_argument("--output", type=_cli_path)
     campaign_compare.add_argument(
         "--fail-on-regression",
@@ -277,7 +293,7 @@ def build_parser() -> argparse.ArgumentParser:
     contract_commands = contract_cmd.add_subparsers(dest="contract_command", required=True, parser_class=_ArgumentParser)
     contract_review = contract_commands.add_parser("review", help="conservative value-free diagnostics for a contract draft")
     contract_review.add_argument("contract_path", type=_cli_path)
-    contract_review.add_argument("--format", choices=("human", "json"), default="human")
+    _add_format(contract_review, "human")
     contract_review.add_argument("--output", type=_cli_path)
     contract_template = contract_commands.add_parser("template", help="write a minimal valid synthetic contract template")
     contract_template.add_argument("--output", required=True, type=_cli_path, help="new file, never overwritten")
@@ -300,6 +316,9 @@ def campaign_run_options(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
 def main(argv: Sequence[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
+        _resolve_format(args)
+        if args.command == "explain":
+            return _explain(args.codes)
         if args.command == "rehearsal":
             return _rehearsal(args)
         if args.command == "fixture":
@@ -314,10 +333,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _contract_authoring(args)
         protect_inputs(args.output, [getattr(args, name) for name in ("contract", "input", "baseline", "candidate") if getattr(args, name, None) is not None], getattr(args, "input_dir", None))
         contract = load_contract(args.contract)
+        canary_values = tuple(canary.value for canary in contract.canaries)
         if args.command == "validate":
             report = build_report(contract.contract_version, "pass", [], mode="validate")
-            ensure_values_absent(report, tuple(canary.value for canary in contract.canaries))
-            _print(report, args.format, args.output)
+            ensure_values_absent(report, canary_values)
+            _print(report, args.format, args.output, canary_values)
             return EXIT_PASS
         if args.command == "inspect-contract":
             report = inspect_contract(contract)
@@ -339,7 +359,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = coverage_diff(contract, _load_trace(args.baseline, contract), _load_trace(args.candidate, contract))
         elif args.command == "diff":
             report = diff_traces(contract, _load_trace(args.baseline, contract), _load_trace(args.candidate, contract))
-            _print(report, args.format, args.output)
+            _print(report, args.format, args.output, canary_values)
             return _status_exit(report["status"])
         else:
             baseline = _load_trace(args.baseline, contract) if getattr(args, "baseline", None) is not None else None
@@ -352,11 +372,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             _print_batch(
                 batch_report,
                 args.format,
-                tuple(canary.value for canary in contract.canaries),
+                canary_values,
                 args.output,
             )
             return _status_exit(batch_report["status"])
-        _print(report, args.format, args.output)
+        _print(report, args.format, args.output, canary_values)
         return _status_exit(report["status"])
     except SystemExit as exc:
         return EXIT_PASS if exc.code in (0, None) else EXIT_UNRESOLVED
@@ -641,7 +661,7 @@ def _campaign(args: Any) -> int:
             canary_values = tuple(canary.value for canary in contract.canaries)
             # Render and check every requested text before the first byte goes
             # out: any hit withholds the report, summary and evidence alike.
-            output = render_json(campaign) if args.format == "json" else render_campaign_human(campaign)
+            output = _render(campaign, args.format, render_campaign_human, canary_values)
             ensure_text_values_absent(output, canary_values)
             summary_text = render_json(campaign_summary(campaign)) if args.save_summary is not None else ""
             ensure_text_values_absent(summary_text, canary_values)
@@ -660,7 +680,7 @@ def _campaign(args: Any) -> int:
             baseline_summary = load_json(args.baseline_summary, max_bytes=MAX_CAMPAIGN_SUMMARY_BYTES, max_depth=32)
             candidate_summary = load_json(args.candidate_summary, max_bytes=MAX_CAMPAIGN_SUMMARY_BYTES, max_depth=32)
             comparison = compare_summaries(baseline_summary, candidate_summary, gate=args.fail_on_regression)
-            output = render_json(comparison) if args.format == "json" else render_comparison_human(comparison)
+            output = _render(comparison, args.format, render_comparison_human)
             _emit(output, args.output)
             if args.fail_on_regression:
                 return _status_exit(comparison["gate"]["status"])
@@ -715,7 +735,7 @@ def _contract_authoring(args: Any) -> int:
             raw = load_json(args.contract_path, max_bytes=CONTRACT_MAX_BYTES, max_depth=CONTRACT_MAX_DEPTH)
             protect_inputs(args.output, [args.contract_path])
             report = review_contract(raw)
-            output = render_json(report) if args.format == "json" else render_contract_review_human(report)
+            output = _render(report, args.format, render_contract_review_human, draft_canary_values(raw))
             ensure_text_values_absent(output, draft_canary_values(raw))
             _emit(output, args.output)
             return _status_exit(report["status"])
@@ -758,19 +778,36 @@ def _emit(text: str, output: Path | None) -> None:
         write_report(output, text)
 
 
-def _print(report: Report, output_format: str, output: Path | None = None) -> None:
-    _emit(render_json(report) if output_format == "json" else render_human(report), output)
+def _render(report: Any, output_format: str, human: Callable[[Any], str], redacted_values: tuple[str, ...] = ()) -> str:
+    if output_format == "json":
+        return render_json(report)
+    if output_format == "html":
+        from tracecanary.html_report import render_html
+
+        return render_html(report, redacted_values)
+    return human(report)
+
+
+def _print(report: Report, output_format: str, output: Path | None = None, redacted_values: tuple[str, ...] = ()) -> None:
+    _emit(_render(report, output_format, render_human, redacted_values), output)
+
+
+def _explain(codes: list[str]) -> int:
+    """Print the meaning and next step of the named finding codes, or of all of them."""
+    unknown = [code for code in codes if explain(code) is None]
+    if unknown:
+        raise InputError(f"unknown finding code; choose from {', '.join(FINDINGS)}")
+    print(render_findings([item for code in codes if (item := explain(code))] or list(FINDINGS.values())), end="")
+    return EXIT_PASS
 
 
 def _print_batch(report: BatchReport, output_format: str, redacted_values: tuple[str, ...], output_path: Path | None = None) -> None:
-    if output_format == "json":
-        output = render_json(report)
-    elif output_format == "sarif":
+    if output_format == "sarif":
         output = render_sarif(report)
     elif output_format == "junit":
         output = render_junit(report)
     else:
-        output = render_batch_human(report)
+        output = _render(report, output_format, render_batch_human, redacted_values)
     ensure_text_values_absent(output, redacted_values)
     _emit(output, output_path)
 
