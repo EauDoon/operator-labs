@@ -3,7 +3,9 @@ name: Repo checks
 # No path filter: root-only changes (CHANGELOG, tools/, workflow and repository
 # configuration) are otherwise invisible to the path-filtered package workflows.
 on:
+  # Branch pushes are covered by pull_request; running both doubles the macOS queue.
   push:
+    branches: [main]
   pull_request:
 
 permissions:
