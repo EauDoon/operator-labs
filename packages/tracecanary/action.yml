@@ -45,5 +45,4 @@ runs:
         TRACECANARY_BASELINE: ${{ inputs.baseline }}
         TRACECANARY_RECURSIVE: ${{ inputs.recursive }}
         TRACECANARY_REPORT_DIR: ${{ inputs.report-dir }}
-        TRACECANARY_SOURCE: ${{ github.action_path }}/src
       run: bash "$GITHUB_ACTION_PATH/action.sh"

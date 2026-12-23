@@ -50,6 +50,18 @@ class LayoutTests(unittest.TestCase):
                             self.assertGreaterEqual(widget.winfo_width(), widget.winfo_reqwidth())
         self.assertEqual(self.errors, [])
 
+    def test_the_chart_scrollbar_never_changes_the_chart_width(self):
+        # Chart height follows the width, so a width that moved with the bar could redraw forever.
+        self.app.notebook.select(3)
+        self.root.update()
+        pane = self.app.charts
+        widths = []
+        for lede in ("one line", "line\n" * 200):
+            pane.show("Title", lede, [])
+            self.root.update()
+            widths.append(pane.canvas.winfo_width())
+        self.assertEqual(widths[0], widths[1])
+
     def test_report_tab_draws_the_charts_of_the_last_report(self):
         self.app.notebook.select(3)
         self.root.update()

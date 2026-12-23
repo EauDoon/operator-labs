@@ -38,8 +38,14 @@ _MODES = {
     "coverage-gate": ("coverage gate", "Coverage meets the minimum", "Each required field is held to the ratio you set."),
     "coverage-diff": ("coverage comparison", "No coverage rate fell", "Exact rates for a baseline and a candidate, each with its own population."),
     "population-gate": ("population gate", "The export is large enough", "The export must hold a minimum number of entities, and pass every privacy check."),
+    "project-save": ("saved project", "The project is saved", "Nothing was checked. Run a campaign to check the selected files."),
+    "contract-save": ("saved contract", "The contract is saved", "Nothing was checked. The file contains canary configuration, so keep it apart from reports."),
     "dropped-telemetry": ("dropped telemetry", "", "An absent counter counts as zero. It is not proof of complete telemetry."),
 }
+
+
+# These results record an action. They say nothing about an export.
+_ACTIONS = frozenset({"starter", "project-save", "contract-save"})
 
 
 def _count(number: int, noun: str) -> str:
@@ -87,16 +93,24 @@ def headline(report: dict[str, Any]) -> tuple[str, str, str, str]:
         title = f"{passed} of {_count(len(items), 'file')} passed" if items else "No files were checked"
         return "batch", title, "Every file is checked on its own. One unresolved file makes the whole batch unresolved.", role
     mode = str(report.get("mode", "report"))
-    if mode == "contract-review":
+    if "review" in report:
         found = report["review"]["counts"]
         title = ", ".join(_count(count, severity) for severity, count in sorted(found.items())) or "The contract review found nothing to fix"
         return "contract review", title, "Structural diagnostics for malformed or ineffective rules. Validation is not a privacy guarantee.", role
-    kind, passed_title, lede = _MODES.get(mode, (mode.replace("-", " "), "The check passed", ""))
+    name = mode.replace("-", " ")
+    kind, passed_title, lede = _MODES.get(mode, (name, f"{name.capitalize()}: {status}", ""))
+    unknown = [issue for issue in report.get("violations", []) if issue["code"] not in FINDINGS]
+    if unknown and len(unknown) == sum(counts.values()):
+        # Desktop guidance: no check ran, so say what is missing instead.
+        title, _, rest = str(unknown[0]["message"]).partition(". ")
+        return kind, title.rstrip("."), rest, role
     if counts:
         return kind, _finding_title(counts), lede, role
     if status != "pass":
         return kind, "The result is unresolved", lede, role
-    return (kind, passed_title, lede, role) if passed_title else (kind, _descriptive_title(report), lede, "ink")
+    if not passed_title:
+        return kind, _descriptive_title(report), lede, "ink"
+    return kind, passed_title, lede, "ink" if mode in _ACTIONS else role
 
 
 def _table(headers: tuple[str, ...], rows: list[tuple[object, ...]]) -> str:

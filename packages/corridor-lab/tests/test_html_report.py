@@ -9,7 +9,7 @@ from pathlib import Path
 
 from helpers import ROOT, route, scenario
 
-from corridor_lab.charts import PALETTE, report_figures, short_names
+from corridor_lab.charts import PALETTE, _tick_texts, _ticks, report_figures, short_names
 from corridor_lab.cli import main
 from corridor_lab.html_report import headline, render_html
 from corridor_lab.page import MAX_EMBEDDED_JSON_BYTES
@@ -154,6 +154,19 @@ class ChartTests(unittest.TestCase):
             names = short_names(["long" * 20 + str(index) + tail for index in range(12)])
             self.assertEqual(len(set(names.values())), 12)
             self.assertTrue(all(len(name) <= 21 for name in names.values()))
+
+    def test_axis_labels_stay_distinct_for_close_values(self):
+        self.assertEqual(_tick_texts(_ticks(1_500_000, 1_504_000)), ["1,500,000", "1,502,000", "1,504,000"])
+        for low, high in ((1000.001, 1000.004), (0, 1), (-3, 7), (1e-9, 4e-9), (1e13, 3e13), (1e12, 1e12 + 5)):
+            with self.subTest(low=low, high=high):
+                texts = _tick_texts(_ticks(low, high))
+                self.assertEqual(len(set(texts)), len(texts))
+
+    def test_hover_text_keeps_the_decimals_of_the_report(self):
+        rows = [{"route_id": "a", "parameter": "send_amount", "value": value, "expected_sender_cost": cost}
+                for value, cost in (("1504000.10", "1504321.55"), ("1504000.20", "1504999.25"))]
+        figure = report_figures({"report_version": "corridor-lab.sensitivity/v1", "rows": rows})[0]
+        self.assertIn("a: 1504000.10, 1504321.55", [mark.title for mark in figure.marks if mark.kind == "dot"])
 
     def test_marks_stay_inside_their_figure(self):
         for argv in (["evaluate"], ["deadline-profile"], ["pareto"], ["sensitivity", "--parameter", "fx_rate", "--values", "1.5,1.9"]):

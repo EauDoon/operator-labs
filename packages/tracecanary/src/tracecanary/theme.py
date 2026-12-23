@@ -209,6 +209,9 @@ class ChartPane:
         self.canvas = tk.Canvas(self.frame, background=PALETTE["canvas"], highlightthickness=0, borderwidth=0, yscrollincrement=20, takefocus=1)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         bar = ttk.Scrollbar(self.frame, orient="vertical", command=self.canvas.yview)
+        # Chart height follows the canvas width. Keep the bar's width reserved, or
+        # hiding it could widen the canvas, make the charts taller and show it again.
+        self.frame.columnconfigure(1, minsize=bar.winfo_reqwidth())
         self.canvas.configure(yscrollcommand=ScrollArea._show(bar, row=0, column=1, sticky="ns"))
         self.canvas.bind("<Configure>", self._configure)
         self.canvas.bind("<MouseWheel>", lambda event: self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units"))
@@ -224,7 +227,6 @@ class ChartPane:
         self.canvas.yview_moveto(0)
 
     def _configure(self, event: object) -> None:
-        # Showing the scrollbar narrows the canvas; redraw only on a real change.
         if abs(event.width - self._width) > 2:
             self._draw()
 
