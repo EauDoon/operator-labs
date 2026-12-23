@@ -87,7 +87,7 @@ Replace `<COMMIT_SHA>` with a full commit SHA of this repository. The step fails
 | `contract` | Path of the contract. Required. |
 | `input-dir` | Directory of sanitized exports. Required. |
 | `baseline` | Optional export that passes the contract. Each file is also compared with it. |
-| `recursive` | `true` includes subdirectories. The default is `false`. |
+| `recursive` | `true` includes subdirectories. The default is `false`. Any other value stops the step. |
 | `report-dir` | Directory for the reports, outside `input-dir`. The default is `tracecanary-report`. |
 
 The outputs are `status` (`pass`, `regression` or `unresolved`), `html` and `sarif` (the report paths). The job summary shows the result of each file. The reports include file names, so do not put private data in them.

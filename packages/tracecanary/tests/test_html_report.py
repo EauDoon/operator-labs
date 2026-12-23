@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import get_args
 
 from support import run_cli, write_fixture, write_json
 
@@ -11,7 +12,7 @@ from tracecanary.charts import PALETTE, report_figures
 from tracecanary.findings import FINDINGS
 from tracecanary.fixture import bundle
 from tracecanary.html_report import headline, render_html
-from tracecanary.report import UnsafeReportError
+from tracecanary.report import ReportMode, UnsafeReportError, Violation, build_report
 
 
 class PageReader(HTMLParser):
@@ -152,6 +153,36 @@ class HtmlReportTests(unittest.TestCase):
         trace["resourceSpans"][0]["resource"]["attributes"].append({"key": f"gen_ai.prompt.{value}", "value": {"stringValue": value}})
         _, page, _ = run_cli("check", "--contract", write_json(self.root / "k.json", contract), "--input", write_json(self.root / "t.json", trace), "--format", "html")
         self.assertNotIn(value, page)
+
+    def test_a_saved_file_is_not_reported_as_a_passed_check(self):
+        for mode in ("project-save", "contract-save", "starter"):
+            with self.subTest(mode=mode):
+                _, title, lede, role = headline(build_report("tracecanary/v1", "pass", [], mode=mode))
+                self.assertNotIn("pass", title.lower())
+                self.assertEqual(role, "ink")
+        self.assertIn("Nothing was checked", headline(build_report("tracecanary/v1", "pass", [], mode="project-save"))[2])
+
+    def test_guidance_is_the_headline_when_no_check_ran(self):
+        report = build_report("tracecanary/v1", "unresolved", [Violation("GUI005", "", "The files could not be read. Check the format. (bad.json)")], mode="check")
+        self.assertEqual(headline(report)[1:3], ("The files could not be read", "Check the format. (bad.json)"))
+        for mode in get_args(ReportMode):
+            with self.subTest(mode=mode):
+                guidance = build_report("tracecanary/v1", "unresolved", [Violation("GUI001", "", "Select a file.")], mode=mode)
+                self.assertEqual(headline(guidance)[1], "Select a file")
+                self.assertIn("GUI001", render_html(guidance))
+
+    def test_page_markup_does_not_withhold_a_report(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            write_fixture(root / "exports" / "safe.json", "safe-export.json")
+            contract = json.loads(json.dumps(bundle()["contract.json"]))
+            contract["canaries"].append({"label": "style", "category": "prompt", "value": "sans-serif"})
+            contract = write_json(root / "contract.json", contract)
+            for command in (("batch", "--contract", contract, "--input-dir", root / "exports"), ("contract", "review", contract)):
+                with self.subTest(command=command[0]):
+                    code, page, _ = run_cli(*command, "--format", "html")
+                    self.assertEqual(code, 0)
+                    self.assertTrue(page.startswith("<!doctype html>") or page.startswith("<!DOCTYPE html>"))
 
     def test_descriptive_reports_make_no_verdict_colour(self):
         report = json.loads(run_cli("coverage", "--contract", self.files["contract.json"], "--input", self.files["sparse-retention.json"], "--format", "json")[1])

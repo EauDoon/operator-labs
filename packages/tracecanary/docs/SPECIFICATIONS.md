@@ -49,7 +49,7 @@ Each finding contains `code`, `message`, and `path`. Canary findings also includ
 
 A batch JSON report contains `batch_version` (`tracecanary.batch/v1`), `contract_version`, `status`, and `items`. Each item has `id`, `status`, and a nested single-trace `report`. `--include-paths` adds `path` with a directory-relative POSIX path. Batch `human` output lists item ids and statuses only; HTML, SARIF and JUnit renderings are derived from the same item list. SARIF output lists a rule for each finding code with its title, meaning and next step.
 
-Every report also has an HTML rendering. It is built only from the report object, so it holds no more than the JSON does. The page is one file with no script and no external reference, and it is checked against the canary values like every other rendering.
+Every report also has an HTML rendering. It is built only from the report object, so it holds no more than the JSON does. The page is one file with no script and no external reference, and its text is checked against the canary values like every other rendering. Markup and styles are the same on every page and are not checked.
 
 Inspection modes add their named value-free metadata to the common report.
 `control-check` is a positive-control test: pass means every declared canary
@@ -77,7 +77,7 @@ The desktop GUI reserves `GUI001` through `GUI008` for local, safe guidance. Gui
 
 ## Withheld reports
 
-Every rendering is checked against the contract's canary values as it is emitted: single-trace and batch reports, contract reviews, campaign reports, and saved campaign summaries and evidence. When a protected value occurs anywhere in that text, including TraceCanary's own fixed wording, the report is withheld. The CLI exits `2` and writes nothing to stdout or stderr, because any explanation could itself contain the value; the desktop returns an empty result. `contract review` reports a `conflict` at `canaries[N]` when a canary value occurs in TraceCanary's fixed report wording (every report mode, every finding code, the text of real reports with findings from every checker and output format, web pages, and identifiers numbered per draft), so the collision can be fixed before a run. When the review's own text contains the value, the review is withheld the same way.
+Every rendering is checked against the contract's canary values as it is emitted: single-trace and batch reports, contract reviews, campaign reports, and saved campaign summaries and evidence. When a protected value occurs anywhere in that text, including TraceCanary's own fixed wording, the report is withheld. The CLI exits `2` and writes nothing to stdout or stderr, because any explanation could itself contain the value; the desktop returns an empty result, or an empty summary and no web page when only the wording of the page holds the value. `contract review` reports a `conflict` at `canaries[N]` when a canary value occurs in TraceCanary's fixed report wording (every report mode, every finding code, the text of real reports with findings from every checker and output format, web pages, and identifiers numbered per draft), so the collision can be fixed before a run. When the review's own text contains the value, the review is withheld the same way.
 
 The GUI may create synthetic starter files only after the user selects an empty destination directory. Its file mapping uses `safe-export.json` for Input and Baseline and `missing-operational-fields.json` for Candidate, so Diff demonstrates an intentional retained-field regression.
 

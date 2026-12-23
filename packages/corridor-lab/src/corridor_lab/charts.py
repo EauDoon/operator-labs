@@ -71,6 +71,10 @@ def short_names(identifiers: list[str], limit: int | None = 21) -> dict[str, str
     return names
 
 
+# A chart position, with the report's own decimals for the hover text.
+Point = tuple[float, float, str]
+
+
 def _number(value: object) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -93,9 +97,16 @@ def _ticks(low: float, high: float, count: int = 3) -> list[float]:
     return [index * step for index in range(first, last + 1)]
 
 
-def _tick_text(value: float) -> str:
-    text = f"{value:,.6g}" if abs(value) < 1e6 else f"{value:.3g}"
-    return "0" if text == "-0" else text
+def _tick_texts(ticks: list[float]) -> list[str]:
+    """Label ticks with as many decimals as their step needs, so no two read alike."""
+    step = ticks[1] - ticks[0]
+    decimals = next((places for places in range(12) if abs(round(step, places) - step) < step * 1e-6), 12)
+    texts = [f"{value:,.{decimals}f}" for value in ticks]
+    if max(map(len, texts)) > 14:  # Very large or very small values.
+        size = max(map(abs, ticks))
+        digits = max(math.ceil(math.log10(size / step)) + 1, 1)
+        texts = [f"{value:.{digits}e}" for value in ticks]
+    return ["0" if float(text.replace(",", "")) == 0 else text for text in texts]
 
 
 def _wrap_legend(figure: Figure, entries: list[tuple[str, str]], y: float, left: float = 0) -> float:
@@ -130,14 +141,15 @@ class _Axes:
 
 def _axes(figure: Figure, xs: list[float], ys: list[float], x_label: str, y_label: str, top: float) -> _Axes:
     x_ticks, y_ticks = _ticks(min(xs), max(xs)), _ticks(min(ys), max(ys))
-    gutter = max(len(_tick_text(value)) for value in y_ticks) * CHARACTER_WIDTH + 12
+    x_texts, y_texts = _tick_texts(x_ticks), _tick_texts(y_ticks)
+    gutter = max(map(len, y_texts)) * CHARACTER_WIDTH + 12
     axes = _Axes(gutter, top + 24, figure.width - 14, figure.height - 46, x_ticks, y_ticks)
     figure.text(0, top + 9, y_label)
-    for value in y_ticks:
+    for value, text in zip(y_ticks, y_texts):
         figure.line(axes.left, axes.y(value), axes.right, axes.y(value))
-        figure.text(axes.left - 8, axes.y(value) + 5, _tick_text(value), anchor="end")
-    for value in x_ticks:
-        figure.text(axes.x(value), axes.bottom + 19, _tick_text(value), anchor="middle")
+        figure.text(axes.left - 8, axes.y(value) + 5, text, anchor="end")
+    for value, text in zip(x_ticks, x_texts):
+        figure.text(axes.x(value), axes.bottom + 19, text, anchor="middle")
     figure.line(axes.left, axes.bottom, axes.right, axes.bottom, "rule")
     figure.text((axes.left + axes.right) / 2, figure.height - 4, x_label, anchor="middle")
     return axes
@@ -269,35 +281,35 @@ SWEEP_METRICS = (
 
 
 def _line_figure(title: str, summary: str, x_label: str, y_label: str,
-                 series: list[tuple[str, list[tuple[float, float]]]], *, stepped: bool = False) -> Figure | None:
+                 series: list[tuple[str, list[Point]]], *, stepped: bool = False) -> Figure | None:
     shown = [(name, sorted(points)) for name, points in series[:MAX_LINE_ROUTES] if points]
-    if not shown or len({x for _, points in shown for x, _ in points}) < 2:
+    if not shown or len({x for _, points in shown for x, _, _ in points}) < 2:
         return None
     if len(series) > MAX_LINE_ROUTES:
         summary += f" Showing {MAX_LINE_ROUTES} of {len(series)} routes; the table lists all of them."
     figure = Figure(title, summary, 0)
     top = _wrap_legend(figure, [(SERIES_ROLES[index], name) for index, (name, _) in enumerate(shown)], 12) + 14
     figure.height = top + 250
-    axes = _axes(figure, [x for _, points in shown for x, _ in points], [y for _, points in shown for _, y in points], x_label, y_label, top)
+    axes = _axes(figure, [x for _, points in shown for x, _, _ in points], [y for _, points in shown for _, y, _ in points], x_label, y_label, top)
     for index, (name, points) in enumerate(shown):
-        drawn = [(axes.x(x), axes.y(y)) for x, y in points]
+        drawn = [(axes.x(x), axes.y(y)) for x, y, _ in points]
         if stepped:
             drawn = [point for index_, (x, y) in enumerate(drawn)
                      for point in ([(x, drawn[index_ - 1][1])] if index_ else []) + [(x, y)]]
         figure.path(drawn, SERIES_ROLES[index])
-        for x, y in points:
-            figure.dot(axes.x(x), axes.y(y), 3.5, SERIES_ROLES[index], title=f"{name}: {_tick_text(x)}, {_tick_text(y)}")
+        for x, y, text in points:
+            figure.dot(axes.x(x), axes.y(y), 3.5, SERIES_ROLES[index], title=f"{name}: {text}")
     return figure
 
 
-def _grouped(rows: list[dict[str, object]], x_key: str, y_key: str) -> list[tuple[str, list[tuple[float, float]]]]:
+def _grouped(rows: list[dict[str, object]], x_key: str, y_key: str) -> list[tuple[str, list[Point]]]:
     names = short_names([str(row["route_id"]) for row in rows])
-    series: dict[str, list[tuple[float, float]]] = {}
+    series: dict[str, list[Point]] = {}
     for row in rows:
         points = series.setdefault(names[str(row["route_id"])], [])
         x, y = _number(row.get(x_key)), _number(row.get(y_key))
         if x is not None and y is not None:
-            points.append((x, y))
+            points.append((x, y, f"{row[x_key]}, {row[y_key]}"))
     return list(series.items())
 
 
@@ -309,7 +321,7 @@ def _sweep_figures(report: dict[str, object]) -> list[Figure]:
     figures = []
     for key, label in SWEEP_METRICS:
         series = _grouped(rows, "value", key)
-        if key != "expected_sender_cost" and all(len({y for _, y in points}) <= 1 for _, points in series):
+        if key != "expected_sender_cost" and all(len({y for _, y, _ in points}) <= 1 for _, points in series):
             continue  # A metric the parameter never moves is a set of flat lines.
         figure = _line_figure(f"{label} as {parameter} changes", "Each point is one evaluated value. Nothing between points is modelled.",
                               parameter, label, series)

@@ -17,7 +17,16 @@ fi
 
 arguments=(--contract "$TRACECANARY_CONTRACT" --input-dir "$TRACECANARY_INPUT_DIR" --include-paths)
 [[ -n "$TRACECANARY_BASELINE" ]] && arguments+=(--baseline "$TRACECANARY_BASELINE")
-[[ "$TRACECANARY_RECURSIVE" == "true" ]] && arguments+=(--recursive)
+# A misread value here could skip a leaking file, so only true and false are valid.
+case $TRACECANARY_RECURSIVE in
+  [Tt][Rr][Uu][Ee]) arguments+=(--recursive) ;;
+  [Ff][Aa][Ll][Ss][Ee] | "") ;;
+  *)
+    echo "::error::The recursive input must be true or false."
+    echo "status=unresolved" >> "$GITHUB_OUTPUT"
+    exit 2
+    ;;
+esac
 
 reports=$TRACECANARY_REPORT_DIR
 mkdir -p -- "$reports" || exit 2
@@ -25,11 +34,13 @@ rm -f -- "$reports/tracecanary.html" "$reports/tracecanary.sarif" "$reports/trac
 
 batch() {
   # -P keeps modules in the checked-out repository from shadowing the tool.
-  PYTHONPATH="$TRACECANARY_SOURCE" "$python" -P -m tracecanary batch "${arguments[@]}" --format "$1" --output "$reports/$2"
+  PYTHONPATH="$GITHUB_ACTION_PATH/src" "$python" -P -m tracecanary batch "${arguments[@]}" --format "$1" --output "$reports/$2"
 }
 
 batch human tracecanary.txt
 code=$?
+# Python also exits 1 when it cannot start the tool. Only a report is a result.
+[[ -f "$reports/tracecanary.txt" ]] || code=2
 case $code in
   0) status=pass ;;
   1) status=regression ;;
@@ -42,7 +53,11 @@ if [[ -f "$reports/tracecanary.txt" ]]; then
   { echo '```text'; cat -- "$reports/tracecanary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   for format in html sarif; do
     batch "$format" "tracecanary.$format"
-    [[ -f "$reports/tracecanary.$format" ]] && echo "$format=$reports/tracecanary.$format" >> "$GITHUB_OUTPUT"
+    if [[ -f "$reports/tracecanary.$format" ]]; then
+      echo "$format=$reports/tracecanary.$format" >> "$GITHUB_OUTPUT"
+    else
+      echo "::warning::The $format report was withheld. Run 'tracecanary contract review' on the contract."
+    fi
   done
   [[ $status == pass ]] || echo "::error::TraceCanary result: $status. The HTML report explains each finding and its next step."
 else

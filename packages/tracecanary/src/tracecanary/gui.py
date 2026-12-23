@@ -7,7 +7,6 @@ library and CLI imports remain usable in headless environments.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import threading
 import webbrowser
@@ -21,10 +20,11 @@ from tracecanary.gui_controller import (
     EXIT_UNRESOLVED,
     GuiResult,
     TraceCanaryController,
+    result_report,
 )
 from tracecanary.charts import STATUS_ROLES, finding_counts, report_figures
 from tracecanary.findings import FINDINGS
-from tracecanary.html_report import headline, render_html
+from tracecanary.html_report import headline
 from tracecanary.output import protect_inputs, write_report
 from tracecanary.theme import PALETTE, ChartPane, ScrollArea, apply_theme, style_text
 
@@ -164,24 +164,9 @@ def save_gui_report(target: Path, result: GuiResult, view: str) -> None:
     previous file and removes temporary files.
     """
     protect_inputs(target, list(result.inputs), result.input_dir)
-    write_report(target, render_result_page(result) if view == "html" else result.json if view == "json" else result.human)
-
-
-def result_report(result: GuiResult) -> dict | None:
-    """The value-free report object behind a result, or None for plain messages."""
-    try:
-        report = json.loads(result.json)
-    except ValueError:
-        return None
-    known = isinstance(report, dict) and ("violations" in report or {"batch_version", "campaign_version", "comparison_version"} & set(report))
-    return report if known else None
-
-
-def render_result_page(result: GuiResult) -> str:
-    report = result_report(result)
-    if report is None:
-        raise InputError("this result has no report to show as a web page")
-    return render_html(report)
+    if view == "html" and not result.page:
+        raise InputError("this result has no web page")
+    write_report(target, {"html": result.page, "json": result.json}.get(view, result.human))
 
 
 class TraceCanaryWindow:
@@ -884,14 +869,15 @@ class TraceCanaryWindow:
             first, _, rest = result.human.strip().partition("\n")
             self._charts.show(first, rest, [], role=role)
             return
+        if not result.page:  # The page was withheld, so the summary is too.
+            self._charts.show("", "", [], role=role)
+            return
         _kind, title, lede, role = headline(report)
         notes = []
         for code, count in sorted(finding_counts(report).items()):
             known = FINDINGS.get(code)
             if known is not None:
                 notes.append((f"{code}: {known.title}" + (f" ({count})" if count > 1 else ""), f"{known.meaning} Next step: {known.next_step}"))
-            else:  # Guidance from the desktop app itself, such as a file that is not selected.
-                notes += [(code, str(issue["message"])) for issue in report.get("violations", []) if issue["code"] == code]
         self._charts.show(title, lede, report_figures(report), role=role, notes=notes)
 
     def _save_web_page(self) -> None:

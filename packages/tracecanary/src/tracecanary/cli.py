@@ -662,7 +662,6 @@ def _campaign(args: Any) -> int:
             # Render and check every requested text before the first byte goes
             # out: any hit withholds the report, summary and evidence alike.
             output = _render(campaign, args.format, render_campaign_human, canary_values)
-            ensure_text_values_absent(output, canary_values)
             summary_text = render_json(campaign_summary(campaign)) if args.save_summary is not None else ""
             ensure_text_values_absent(summary_text, canary_values)
             evidence_text = render_json(campaign_evidence(campaign)) if args.save_evidence is not None else ""
@@ -736,7 +735,6 @@ def _contract_authoring(args: Any) -> int:
             protect_inputs(args.output, [args.contract_path])
             report = review_contract(raw)
             output = _render(report, args.format, render_contract_review_human, draft_canary_values(raw))
-            ensure_text_values_absent(output, draft_canary_values(raw))
             _emit(output, args.output)
             return _status_exit(report["status"])
         if command == "template":
@@ -779,13 +777,15 @@ def _emit(text: str, output: Path | None) -> None:
 
 
 def _render(report: Any, output_format: str, human: Callable[[Any], str], redacted_values: tuple[str, ...] = ()) -> str:
-    if output_format == "json":
-        return render_json(report)
+    """Render a report, or raise UnsafeReportError if a protected value is in its text."""
     if output_format == "html":
         from tracecanary.html_report import render_html
 
+        # Checks the text a reader sees. Markup and styles are the same on every page.
         return render_html(report, redacted_values)
-    return human(report)
+    text = render_json(report) if output_format == "json" else human(report)
+    ensure_text_values_absent(text, redacted_values)
+    return text
 
 
 def _print(report: Report, output_format: str, output: Path | None = None, redacted_values: tuple[str, ...] = ()) -> None:
@@ -802,14 +802,8 @@ def _explain(codes: list[str]) -> int:
 
 
 def _print_batch(report: BatchReport, output_format: str, redacted_values: tuple[str, ...], output_path: Path | None = None) -> None:
-    if output_format == "sarif":
-        output = render_sarif(report)
-    elif output_format == "junit":
-        output = render_junit(report)
-    else:
-        output = _render(report, output_format, render_batch_human, redacted_values)
-    ensure_text_values_absent(output, redacted_values)
-    _emit(output, output_path)
+    text = {"sarif": render_sarif, "junit": render_junit}.get(output_format, render_batch_human)
+    _emit(_render(report, output_format, text, redacted_values), output_path)
 
 
 def _status_exit(status: Status) -> int:

@@ -125,8 +125,14 @@ jobs:
   action:
     timeout-minutes: 10
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        container: ["", "python:3.13-slim"]
+    container: ${{ matrix.container }}
     defaults:
       run:
+        shell: bash
         working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,24 +140,24 @@ jobs:
           persist-credentials: false
       - name: Create a clean and a leaking directory of synthetic exports
         run: |
-          PYTHONPATH=packages/tracecanary/src python3 -m tracecanary fixture create --output "$RUNNER_TEMP/fixture"
-          mkdir "$RUNNER_TEMP/clean" "$RUNNER_TEMP/leaking"
-          cp "$RUNNER_TEMP/fixture/safe-export.json" "$RUNNER_TEMP/clean/"
-          cp "$RUNNER_TEMP/fixture/safe-export.json" "$RUNNER_TEMP/fixture/leaked-prompt.json" "$RUNNER_TEMP/leaking/"
+          mkdir -p action-test/clean action-test/leaking
+          PYTHONPATH=packages/tracecanary/src python3 -m tracecanary fixture create --output action-test/fixture
+          cp action-test/fixture/safe-export.json action-test/clean/
+          cp action-test/fixture/safe-export.json action-test/fixture/leaked-prompt.json action-test/leaking/
       - id: clean
         uses: ./packages/tracecanary
         with:
-          contract: ${{ runner.temp }}/fixture/contract.json
-          input-dir: ${{ runner.temp }}/clean
-          report-dir: ${{ runner.temp }}/clean-report
+          contract: action-test/fixture/contract.json
+          input-dir: action-test/clean
+          report-dir: action-test/clean-report
       - id: leaking
         continue-on-error: true
         uses: ./packages/tracecanary
         with:
-          contract: ${{ runner.temp }}/fixture/contract.json
-          input-dir: ${{ runner.temp }}/leaking
-          baseline: ${{ runner.temp }}/fixture/safe-export.json
-          report-dir: ${{ runner.temp }}/leaking-report
+          contract: action-test/fixture/contract.json
+          input-dir: action-test/leaking
+          baseline: action-test/fixture/safe-export.json
+          report-dir: action-test/leaking-report
       - name: Check the results of both runs
         env:
           CLEAN: ${{ steps.clean.outputs.status }}

@@ -91,6 +91,26 @@ class GuiReportExportProtectionTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "outside the input directory"):
             save_gui_report(self.paths["safe-export.json"].parent / "batch-report.json", result, "json")
 
+    def test_a_page_that_would_show_a_canary_is_withheld(self):
+        contract = json.loads(json.dumps(bundle()["contract.json"]))
+        contract["canaries"].append({"label": "clash", "category": "prompt", "value": "guarantee of privacy"})
+        path = self.paths["contract.json"].parent / "clash-contract.json"
+        path.write_text(json.dumps(contract), encoding="utf-8")
+        exports = self.paths["contract.json"].parent / "clash-exports"
+        exports.mkdir()
+        (exports / "safe.json").write_bytes(self.paths["safe-export.json"].read_bytes())
+        controller = self._controller()
+        for result in (controller.check(path, self.paths["safe-export.json"]), controller.batch(path, exports),
+                       controller.run_campaign_selections(contract_path=path, input_path=self.paths["safe-export.json"], baseline_path=None, batch_path=None)):
+            with self.subTest(mode=result.mode):
+                self.assertNotEqual(result.json, "")
+                self.assertEqual(result.page, "")
+                destination = path.parent / f"withheld-{result.mode}.html"
+                with self.assertRaisesRegex(Exception, "no web page"):
+                    save_gui_report(destination, result, "html")
+                self.assertFalse(destination.exists())
+        self.assertIn("<h1", controller.check(self.paths["contract.json"], self.paths["safe-export.json"]).page)
+
     def test_failed_write_cleans_up_temporary_files(self):
         controller = self._controller()
         result = _gui_result(controller.check(self.paths["contract.json"], self.paths["safe-export.json"]))

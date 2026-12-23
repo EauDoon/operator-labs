@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,7 @@ from tracecanary.contract import (
 )
 from tracecanary.coverage import coverage_report
 from tracecanary.fixture import bundle, write_bundle
+from tracecanary.html_report import render_html
 from tracecanary.output import protect_inputs, write_report
 from tracecanary.project import (
     _copy_project_input,
@@ -93,6 +94,8 @@ class GuiResult:
     input_dir: Path | None = None
     mode: str | None = None
     project_paths: ProjectPaths | None = None
+    # The HTML page, or "" when there is no report to show or it was withheld.
+    page: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,6 +126,27 @@ class ProjectPaths:
     batch_minimum_ratio: str | None = None
 
 
+def result_report(result: GuiResult) -> dict[str, Any] | None:
+    """The value-free report object behind a result, or None for plain messages."""
+    try:
+        report = json.loads(result.json)
+    except ValueError:
+        return None
+    known = isinstance(report, dict) and ("violations" in report or {"batch_version", "campaign_version", "comparison_version"} & set(report))
+    return report if known else None
+
+
+def with_page(result: GuiResult, protected: tuple[str, ...] = ()) -> GuiResult:
+    """Add the HTML page, unless a protected canary value occurs in its text."""
+    report = result_report(result)
+    if report is None:
+        return result
+    try:
+        return replace(result, page=render_html(report, protected))
+    except UnsafeReportError:
+        return result
+
+
 class TraceCanaryController:
     """Run TraceCanary library operations without subprocesses or Tk imports."""
 
@@ -143,8 +167,8 @@ class TraceCanaryController:
         except (ContractError, InputError, OSError, ValueError) as exc:
             return self._guidance("contract-review", GUI001, f"The contract could not be reviewed. ({exc})")
         status = report["status"]
-        return GuiResult(status, _exit_code(status), human, json_text,
-                         None, (Path(contract_path),), None, "contract-review")
+        return with_page(GuiResult(status, _exit_code(status), human, json_text,
+                                   None, (Path(contract_path),), None, "contract-review"), draft_canary_values(raw))
 
     def contract_template_text(self) -> str:
         """A minimal valid synthetic contract for the editor draft."""
@@ -177,7 +201,7 @@ class TraceCanaryController:
             return self._guidance("contract-save", GUI001, f"The contract could not be saved. ({exc})")
         report = build_report("tracecanary/v1", "pass", [], mode="contract-save")
         human = f"Contract saved to {target}. This file contains canary configuration, unlike value-free report exports."
-        return GuiResult("pass", EXIT_PASS, human, render_json(report), None, (), None, "contract-save")
+        return with_page(GuiResult("pass", EXIT_PASS, human, render_json(report), None, (), None, "contract-save"))
 
     def validate_draft_text(self, text: str) -> dict:
         """Validate a contract draft strictly; raises ContractError on failure."""
@@ -547,9 +571,9 @@ class TraceCanaryController:
             raise
         report = build_report("tracecanary/v1", "pass", [], mode="project-save")
         human = f"TraceCanary project {project_id} saved to {project_dir / 'tracecanary.project.json'}\n"
-        return GuiResult("pass", EXIT_PASS, human, render_json(report), None, (), None, "project-save",
-                         ProjectPaths(project_dir / "inputs" / Path(contract_path).name, None, None, None, None,
-                                      (minimum_ratio or "", population_scope or "", population_minimum)))
+        return with_page(GuiResult("pass", EXIT_PASS, human, render_json(report), None, (), None, "project-save",
+                                   ProjectPaths(project_dir / "inputs" / Path(contract_path).name, None, None, None, None,
+                                                (minimum_ratio or "", population_scope or "", population_minimum))))
 
     def run_campaign_selections(
         self,
@@ -614,18 +638,19 @@ class TraceCanaryController:
             # fixed wording of their own, so they are checked as emitted.
             human = render_campaign_human(campaign)
             json_text = render_json(campaign)
-            ensure_text_values_absent(human + json_text, tuple(canary.value for canary in contract.canaries))
-            return campaign, human, json_text
+            protected = tuple(canary.value for canary in contract.canaries)
+            ensure_text_values_absent(human + json_text, protected)
+            return campaign, human, json_text, protected
 
         try:
-            campaign, human, json_text = operation()
+            campaign, human, json_text, protected = operation()
         except UnsafeReportError:
             return GuiResult("unresolved", EXIT_UNRESOLVED, "", "", None, tuple(inputs), input_dir, "campaign")
         except (ContractError, InputError, OtlpError, OSError, ValueError) as exc:
             return self._guidance("campaign", GUI005, f"The campaign could not run. ({exc})")
         status = campaign["status"]
-        return GuiResult(status, _exit_code(status), human, json_text,
-                         None, tuple(inputs), input_dir, "campaign")
+        return with_page(GuiResult(status, _exit_code(status), human, json_text,
+                                   None, tuple(inputs), input_dir, "campaign"), protected)
 
     def campaign_population_minimum(self, minimum_text: str, *, mode: str = "campaign") -> tuple[int | None, GuiResult | None]:
         """Parse the campaign's population minimum from the survival-tab entry.
@@ -727,8 +752,8 @@ class TraceCanaryController:
             comparison = compare_summaries_engine(baseline_summary, candidate_summary)
         except (InputError, OSError, ValueError) as exc:
             return self._guidance("campaign-compare", GUI005, f"The comparison could not run. ({exc})")
-        return GuiResult("pass", EXIT_PASS, render_comparison_human(comparison), render_json(comparison), None,
-                         (Path(baseline_path), Path(candidate_path)), None, "campaign-compare")
+        return with_page(GuiResult("pass", EXIT_PASS, render_comparison_human(comparison), render_json(comparison), None,
+                                   (Path(baseline_path), Path(candidate_path)), None, "campaign-compare"))
 
     @staticmethod
     def _create_starter(destination: Path) -> Report:
@@ -779,12 +804,13 @@ class TraceCanaryController:
     ) -> GuiResult:
         try:
             report = operation()
+            protected = self._redacted_values(inputs[0]) if inputs else ()
         except UnsafeReportError:
             return GuiResult("unresolved", EXIT_UNRESOLVED, "", "", mode=mode)
         except (ContractError, InputError, OtlpError, OSError, ValueError) as exc:
             return self._guidance(mode, failure_code, self._failure_text(failure_message, exc))
         status = report["status"]
-        return GuiResult(
+        return with_page(GuiResult(
             status,
             _exit_code(status),
             render_human(report),
@@ -793,7 +819,7 @@ class TraceCanaryController:
             inputs,
             None,
             mode,
-        )
+        ), protected)
 
     def _run_batch_op(
         self,
@@ -809,12 +835,13 @@ class TraceCanaryController:
         inputs: tuple[Path, ...] = (contract_path,) + ((baseline_path,) if baseline_path is not None else ())
         try:
             report = operation()
+            protected = self._redacted_values(contract_path)
         except UnsafeReportError:
             return GuiResult("unresolved", EXIT_UNRESOLVED, "", "", inputs=inputs, input_dir=input_dir, mode=mode)
         except (ContractError, InputError, OtlpError, OSError, ValueError) as exc:
             return self._guidance(mode, failure_code, self._failure_text(failure_message, exc))
         status = report["status"]
-        return GuiResult(
+        return with_page(GuiResult(
             status,
             _exit_code(status),
             render_batch_human(report),
@@ -823,7 +850,7 @@ class TraceCanaryController:
             inputs,
             input_dir,
             mode,
-        )
+        ), protected)
 
     @staticmethod
     def _failure_text(default: str, exc: BaseException) -> str:
@@ -834,7 +861,7 @@ class TraceCanaryController:
     @staticmethod
     def _guidance(mode: str, code: str, message: str) -> GuiResult:
         report = build_report("tracecanary/v1", "unresolved", [Violation(code, "", message)], mode=mode)
-        return GuiResult("unresolved", EXIT_UNRESOLVED, render_human(report), render_json(report))
+        return with_page(GuiResult("unresolved", EXIT_UNRESOLVED, render_human(report), render_json(report)))
 
 
 def whole_number(text: object, *, signed: bool = True) -> int | None:
