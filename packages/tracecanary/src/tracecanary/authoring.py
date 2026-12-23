@@ -96,10 +96,11 @@ def _report_vocabulary() -> str:
     status. Real reports with findings come from running every checker over
     the built-in synthetic fixture bundle: check on every fixture, diff,
     coverage, coverage-gate, coverage-diff, retention-matrix, control-check,
-    population-gate, dropped-telemetry, inspect-contract, batch in all four
-    formats, campaigns as JSON and human text, the summary, the comparison
-    with and without the gate, the evidence document, and a review with
-    findings. The bundle contract's own labels, categories, keys, prefixes
+    population-gate, dropped-telemetry, inspect-contract, batch in every
+    format, campaigns, the summary, the comparison with and without the
+    gate, the evidence document, and a review with findings. Each one that has
+    a web page adds the text of that page, and the wording of every mode and
+    finding code is added directly. The bundle contract's own labels, categories, keys, prefixes
     and path prefixes are then removed, because they are that contract's
     configuration rather than TraceCanary's wording, as are identifiers
     numbered per draft (see ``_structural_identifiers``); the value-free
@@ -107,8 +108,9 @@ def _report_vocabulary() -> str:
     report, so building this can never fail closed.
     """
     from tracecanary.campaign import render_campaign_human
+    from tracecanary.html_report import fixed_wording
 
-    parts: list[str] = list(REPORT_CODES)
+    parts: list[str] = [*REPORT_CODES, fixed_wording()]
     for status in _VOCABULARY_STATUSES:
         for mode in _VOCABULARY_MODES:
             report = build_report("tracecanary/v1", status, [], mode=mode)
@@ -155,6 +157,7 @@ def _fixture_report_text() -> tuple[str, set[str]]:
     from tracecanary.comparison import diff_traces
     from tracecanary.coverage import coverage_report
     from tracecanary.fixture import bundle
+    from tracecanary.html_report import page_text, render_html
     from tracecanary.inspection import (
         control_check,
         coverage_diff,
@@ -192,6 +195,7 @@ def _fixture_report_text() -> tuple[str, set[str]]:
         parts.append(render_json(report))
         if isinstance(report, dict) and "violations" in report and "items" not in report:
             parts.append(render_human(report))
+        parts.append(page_text(render_html(report)))
 
     add(inspect_contract(contract))
     for payload in payloads.values():
@@ -217,7 +221,8 @@ def _fixture_report_text() -> tuple[str, set[str]]:
                       population_scope="span", population_minimum=1_000_000),
         )
         for batch in batches:
-            parts.extend((render_batch_human(batch), render_json(batch), render_sarif(batch), render_junit(batch)))
+            parts.extend((render_batch_human(batch), render_json(batch), render_sarif(batch), render_junit(batch),
+                          page_text(render_html(batch))))
         candidates = [("candidate", exports / f"e{sorted(files).index(name)}.json")
                       for name in ("leaked-prompt.json", "missing-operational-fields.json", "invalid-export.json")]
         campaigns = (
@@ -233,16 +238,16 @@ def _fixture_report_text() -> tuple[str, set[str]]:
         )
     for campaign in campaigns:
         parts.extend((render_json(campaign), render_campaign_human(campaign), render_json(campaign_summary(campaign)),
-                      render_json(campaign_evidence(campaign))))
+                      render_json(campaign_evidence(campaign)), page_text(render_html(campaign))))
     summaries = [campaign_summary(campaign) for campaign in campaigns]
     # Campaigns 3 and 4 share one configuration, so their summaries compare.
     for before, after in ((summaries[3], summaries[4]), (summaries[4], summaries[3]), (summaries[3], summaries[3])):
         for gate in (False, True):
             comparison = compare_summaries(before, after, gate=gate)
-            parts.extend((render_json(comparison), render_comparison_human(comparison)))
+            parts.extend((render_json(comparison), render_comparison_human(comparison), page_text(render_html(comparison))))
     draft = _review_findings_draft(raw_contract)
     review = review_contract(draft, _with_vocabulary=False)
-    parts.extend((render_json(review), render_review_human(review)))
+    parts.extend((render_json(review), render_review_human(review), page_text(render_html(review))))
     configuration.update(draft["forbidden_attribute_keys"] + draft["forbidden_path_prefixes"])
     return "\n".join(parts), configuration
 
