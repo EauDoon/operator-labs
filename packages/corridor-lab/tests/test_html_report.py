@@ -11,7 +11,8 @@ from helpers import ROOT, route, scenario
 
 from corridor_lab.charts import PALETTE, report_figures, short_names
 from corridor_lab.cli import main
-from corridor_lab.html_report import MAX_EMBEDDED_JSON_BYTES, headline, render_html
+from corridor_lab.html_report import headline, render_html
+from corridor_lab.page import MAX_EMBEDDED_JSON_BYTES
 from corridor_lab.report import render_markdown, render_report
 
 VOID = {"meta"}
