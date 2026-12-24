@@ -1,6 +1,5 @@
 """Layout checks on a real Tk window. Skipped where Tk or a display is missing."""
 
-import time
 import unittest
 
 import helpers  # noqa: F401  (adds src to the import path)
@@ -32,16 +31,15 @@ class LayoutTests(unittest.TestCase):
             yield child
             yield from self.descendants(child)
 
-    def keep_on_screen(self, tab):
-        """Bring the window back if the desktop hid it, since Tk then unmaps every control in it."""
-        deadline = time.monotonic() + 5
-        while not tab.winfo_viewable():
-            if time.monotonic() > deadline:
-                self.fail(f"the desktop hid the test window: state {self.root.state()}, {self.root.geometry()}")
-            self.root.deiconify()
-            self.root.lift()
+    def test_controls_return_when_a_tab_is_shown_again(self):
+        notebook = self.app.notebook
+        for index in (*range(3), *range(3)):
+            notebook.select(index)
             self.root.update()
-            time.sleep(0.02)
+            tab = self.root.nametowidget(notebook.select())
+            lost = [str(widget) for widget in self.descendants(tab)
+                    if widget.winfo_class() in {"TButton", "TEntry", "TCombobox", "TCheckbutton"} and not widget.winfo_ismapped()]
+            self.assertEqual(lost, [], f"tab {index}")
 
     def test_no_control_is_clipped_at_any_window_size(self):
         for size in ("1180x800", "880x600", "640x420"):
@@ -50,7 +48,6 @@ class LayoutTests(unittest.TestCase):
                 self.app.notebook.select(index)
                 self.root.update()
                 tab = self.root.nametowidget(self.app.notebook.select())
-                self.keep_on_screen(tab)
                 for widget in self.descendants(tab):
                     if widget.winfo_class() not in {"TButton", "TEntry", "TCombobox", "TCheckbutton"}:
                         continue

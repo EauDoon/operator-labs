@@ -115,6 +115,8 @@ class ScrollArea:
         self._padding = padding
         self.body.bind("<Configure>", self._resize)
         self.canvas.bind("<Configure>", self._resize)
+        # Tk 8.6 on macOS leaves the body unmapped when a tab is shown again at the same size.
+        self.canvas.bind("<Map>", self._resize)
         self.body.bind_all("<MouseWheel>", self._wheel, add="+")
         self.body.bind_all("<Button-4>", self._wheel, add="+")
         self.body.bind_all("<Button-5>", self._wheel, add="+")
