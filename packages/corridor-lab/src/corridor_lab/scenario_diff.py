@@ -2,7 +2,7 @@
 from dataclasses import replace
 from decimal import Decimal
 
-from .canonical import InputError, decimal_text, local_decimal_context, require_decimal, settled
+from .canonical import InputError, decimal_text, local_decimal_context, require_decimal, settled_change
 from .comparison import evaluate_scenario
 from .model import evaluate_route
 from .scenario import Scenario
@@ -46,7 +46,7 @@ def _transitions(left, right, pairs):
 def _exact(scenario: Scenario) -> dict[str, dict[str, Decimal]]:
     """The four metrics of each route before they are rounded for display."""
     evaluated = (evaluate_route(route, scenario.transaction) for route in scenario.routes)
-    return {item.route.route_id: {metric: settled(getattr(item, metric)) for metric in METRICS} for item in evaluated}
+    return {item.route.route_id: {metric: getattr(item, metric) for metric in METRICS} for item in evaluated}
 
 
 def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[str] | None = None,
@@ -86,11 +86,12 @@ def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[s
                     # Smaller is better for cost and completion time. Keep the signed delta in the report.
                     sign = -1 if metric in ("expected_recipient_amount", "probability_by_deadline") else 1
                     old, new = exact_before[original][metric], exact_after[route_id][metric]
-                    within = sign * (new - old) <= limits[metric]
+                    change = settled_change(old, new)
+                    within = sign * change <= limits[metric]
                     if (sign * delta <= limits[metric]) != within:
                         # Rounding hides the change that decides the gate, so show the exact numbers.
                         row.update(baseline=decimal_text(old), candidate=decimal_text(new),
-                                   delta=decimal_text(new - old))
+                                   delta=decimal_text(change))
                     row.update(max_regression=decimal_text(limits[metric]), within_limit=within)
                 rows.append(row)
     extra = {}

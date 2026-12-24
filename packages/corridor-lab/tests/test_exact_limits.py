@@ -54,6 +54,22 @@ class ExactLimitTests(unittest.TestCase):
         report = diff_scenarios(whole_units("1.30"), whole_units("1.50"), max_regression=["expected_sender_cost=0.5"])
         self.assertTrue(report["regression_gate_passed"])
 
+    def test_regression_limit_allows_exactly_its_amount_across_a_power_of_ten(self):
+        # Both costs have repeating decimals: 9.704166... and 10.004166...
+        def case(fee):
+            raw = scenario([dict(route(), fixed_fee_send=fee)])
+            raw["transaction"].update(send_precision=2, volume_per_period="96")
+            return parse_scenario(raw)
+        fees = [("8.60", "8.90"), ("8.90", "8.60"), ("98.60", "98.90"), ("8.60", "98.60")]
+        for before, after in fees:
+            with self.subTest(before=before, after=after):
+                allowed = max(Decimal(after) - Decimal(before), Decimal(0))
+                for limit, passes in ((allowed, True), (allowed - Decimal("0.01"), False)):
+                    if limit < 0:
+                        continue
+                    report = diff_scenarios(case(before), case(after), max_regression=[f"expected_sender_cost={limit}"])
+                    self.assertEqual(report["regression_gate_passed"], passes)
+
     def test_division_noise_is_not_a_change(self):
         self.assertEqual(settled(Decimal(1) / 3 + Decimal("1e-45")), settled(Decimal(1) / 3))
 
