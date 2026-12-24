@@ -24,6 +24,8 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- On macOS with Tk 8.6, both desktop apps show the controls again when you go back to a tab. The tab could stay empty before.
+
 - TraceCanary clears a desktop result when another file is selected, and does not show a background result whose files are no longer selected.
 
 - The `human` output of TraceCanary batches shows file names when `--include-paths` is set. It ignored the option before.
