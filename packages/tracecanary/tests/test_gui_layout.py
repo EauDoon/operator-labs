@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -42,6 +43,17 @@ class LayoutTests(unittest.TestCase):
             yield child
             yield from self.descendants(child)
 
+    def keep_on_screen(self, tab):
+        """Bring the window back if the desktop hid it, since Tk then unmaps every control in it."""
+        deadline = time.monotonic() + 5
+        while not tab.winfo_viewable():
+            if time.monotonic() > deadline:
+                self.fail(f"the desktop hid the test window: state {self.root.state()}, {self.root.geometry()}")
+            self.root.deiconify()
+            self.root.lift()
+            self.root.update()
+            time.sleep(0.02)
+
     def test_no_control_is_clipped_or_covered_at_any_window_size(self):
         for size in ("1180x860", "880x640"):
             self.root.geometry(size)
@@ -49,6 +61,7 @@ class LayoutTests(unittest.TestCase):
                 self.window._notebook.select(index)
                 self.root.update()
                 tab = self.root.nametowidget(self.window._notebook.select())
+                self.keep_on_screen(tab)
                 boxes = []
                 for widget in self.descendants(tab):
                     if widget.winfo_class() not in {"TButton", "TEntry", "TCombobox", "TCheckbutton"}:
