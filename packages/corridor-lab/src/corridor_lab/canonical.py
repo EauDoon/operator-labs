@@ -49,6 +49,17 @@ def local_decimal_context() -> AbstractContextManager[Context]:
     return localcontext(FIXED_DECIMAL_CONTEXT)
 
 
+def settled(value: Decimal) -> Decimal:
+    """Drop the last digits of a calculated value, where a division leaves noise.
+
+    Two equal costs reached in a different order can differ in the 50th digit.
+    A limit must not fail on that.
+    """
+    with localcontext(FIXED_DECIMAL_CONTEXT) as ctx:
+        ctx.prec = 40
+        return +value
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:

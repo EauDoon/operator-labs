@@ -2,8 +2,9 @@
 from dataclasses import replace
 from decimal import Decimal
 
-from .canonical import InputError, decimal_text, local_decimal_context, require_decimal
+from .canonical import InputError, decimal_text, local_decimal_context, require_decimal, settled
 from .comparison import evaluate_scenario
+from .model import evaluate_route
 from .scenario import Scenario
 
 METRICS = ("expected_recipient_amount", "expected_sender_cost", "probability_by_deadline", "tail_completion_time_hours")
@@ -42,6 +43,12 @@ def _transitions(left, right, pairs):
     return result
 
 
+def _exact(scenario: Scenario) -> dict[str, dict[str, Decimal]]:
+    """The four metrics of each route before they are rounded for display."""
+    evaluated = (evaluate_route(route, scenario.transaction) for route in scenario.routes)
+    return {item.route.route_id: {metric: settled(getattr(item, metric)) for metric in METRICS} for item in evaluated}
+
+
 def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[str] | None = None,
                    max_regression: list[str] | None = None, require_same_transaction: bool = False,
                    guardrail_transitions: bool = False, baseline_guardrails: bool = False) -> dict[str, object]:
@@ -63,6 +70,7 @@ def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[s
         removed.remove(old)
         added.remove(new)
     limits = _limits(max_regression or [])
+    exact_before, exact_after = (_exact(baseline), _exact(candidate)) if limits else ({}, {})
     rows = []
     with local_decimal_context():
         for route_id in sorted(pairs):
@@ -76,8 +84,14 @@ def diff_scenarios(baseline: Scenario, candidate: Scenario, *, route_map: list[s
                     row["baseline_route_id"] = original
                 if metric in limits:
                     # Smaller is better for cost and completion time. Keep the signed delta in the report.
-                    adverse = -delta if metric in ("expected_recipient_amount", "probability_by_deadline") else delta
-                    row.update(max_regression=decimal_text(limits[metric]), within_limit=adverse <= limits[metric])
+                    sign = -1 if metric in ("expected_recipient_amount", "probability_by_deadline") else 1
+                    old, new = exact_before[original][metric], exact_after[route_id][metric]
+                    within = sign * (new - old) <= limits[metric]
+                    if (sign * delta <= limits[metric]) != within:
+                        # Rounding hides the change that decides the gate, so show the exact numbers.
+                        row.update(baseline=decimal_text(old), candidate=decimal_text(new),
+                                   delta=decimal_text(new - old))
+                    row.update(max_regression=decimal_text(limits[metric]), within_limit=within)
                 rows.append(row)
     extra = {}
     if require_same_transaction:

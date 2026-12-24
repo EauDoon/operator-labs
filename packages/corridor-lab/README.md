@@ -317,6 +317,8 @@ corridorlab diff candidate.json --baseline baseline.json --map-route prior=next 
 
 The report retains both IDs. Each limit applies to every paired or unchanged route. Cost and tail hours may rise by at most the specified amount. Recipient amount and deadline probability may fall by at most that amount. Use `expected_sender_cost`, `tail_completion_time_hours`, `expected_recipient_amount` or `probability_by_deadline`. A probability limit of 0.05 permits a drop of five percentage points.
 
+Limits in `diff`, `target-search` and `robustness-review` use the calculated amount before display rounding. A row normally shows amounts at the currency precision. If that rounding would contradict the verdict, the row shows the exact numbers.
+
 With a limit, the command writes the report and requested evidence, then exits 1 for an excessive regression, unmatched removal or empty comparison. The CSV also includes removed routes and the overall decision. New routes without a baseline remain outside the gate. Invalid mappings or limits exit 2 before writing.
 
 Stress grids now evaluate declared objective guardrails at every cell. JSON and CSV expose pass/failure details; Markdown summarizes passing cells per route. These counts apply only to sampled assumptions and are not probabilities or implicit rankings. Scenarios without objectives retain unranked metric-only grids.

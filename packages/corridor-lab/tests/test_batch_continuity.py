@@ -48,3 +48,13 @@ class BatchContinuityTests(unittest.TestCase):
         self.assertEqual(self.batch(*self.options, flag, code=1)["status"], "pass")
         self.assertTrue(self.batch(*self.options, flag, *self.move)["coverage"]["complete"])
         self.assertIsNone(self.batch(*self.options, flag, "--retry-unresolved", code=2))
+
+    def test_moved_error_changes_only_when_the_error_itself_changes(self):
+        report = self.batch(*self.options, *self.move, "--require-baseline-coverage", code=2)
+        self.assertEqual(report["changes"]["unchanged"], ["a.json", "c.json"])
+        self.assertEqual(report["changes"]["changed"], [])
+        self.assertTrue(report["coverage"]["complete"])
+        (self.folder / "c.json").write_text("{}", encoding="utf-8")
+        report = self.batch(*self.options, *self.move, code=2)
+        self.assertEqual(report["changes"]["changed"], ["c.json"])
+        self.assertEqual(report["changes"]["unchanged"], ["a.json"])
