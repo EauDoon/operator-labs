@@ -20,8 +20,9 @@ from .canonical import (
     require_integer,
     decimal_text,
     require_decimal,
+    settled,
 )
-from .comparison import evaluate_route
+from .model import RouteEvaluation, evaluate_route
 from .route import Route
 from .scenario import Scenario, _parse_transaction
 
@@ -64,20 +65,25 @@ def parse_constraint(text: str, send_currency: str | None = None, receive_curren
             "threshold": threshold, "unit": unit, "threshold_text": "baseline" if threshold is None else decimal_text(threshold)}
 
 
-def _observed_value(evaluation: dict[str, Any], metric: str) -> Decimal:
-    value = evaluation.get(metric)
-    if value is None:
-        raise InputError(f"evaluation did not report {metric}")
-    try:
-        return Decimal(str(value))
-    except DecimalException as exc:
-        raise InputError(f"evaluation reported an invalid value for {metric}") from exc
-
-
-def _satisfied(constraint: dict[str, Any], observed: Decimal) -> bool:
+def _satisfied(constraint: dict[str, Any], observed: Decimal, threshold: Decimal) -> bool:
     if constraint["op"] == "at_most":
-        return observed <= constraint["threshold"]
-    return observed >= constraint["threshold"]
+        return observed <= threshold
+    return observed >= threshold
+
+
+def _check(constraint: dict[str, Any], evaluation: RouteEvaluation) -> tuple[bool, Decimal, Decimal]:
+    """Decide on the exact value. Return the verdict with the observed value and threshold to show.
+
+    The report shows amounts at the currency precision. When that rounding
+    would contradict the verdict, it shows the exact numbers instead.
+    """
+    metric = constraint["metric"]
+    exact, limit = settled(getattr(evaluation, metric)), constraint["threshold"]
+    passed = _satisfied(constraint, exact, limit)
+    shown, shown_limit = Decimal(str(evaluation.as_dict()[metric])), constraint.get("shown_threshold", limit)
+    if _satisfied(constraint, shown, shown_limit) != passed:
+        return passed, exact, limit
+    return passed, shown, shown_limit
 
 
 def _scenario_units(scenario: Scenario, constraints: list[str], *,
@@ -100,14 +106,14 @@ def _route_limits(scenario: Scenario, route: Route, limits: list[dict[str, Any]]
     if all(item["threshold"] is not None for item in limits):
         return limits
     try:
-        original = evaluate_route(route, scenario.transaction).as_dict()
+        original = evaluate_route(route, scenario.transaction)
     except (InputError, ValueError, DecimalException) as exc:
         raise InputError(f"cannot establish baseline for {route.route_id}: {exc}") from exc
     resolved = []
     for item in limits:
         if item["threshold"] is None:
-            value = _observed_value(original, item["metric"])
-            item = dict(item, threshold=value, threshold_text=decimal_text(value), baseline=True)
+            item = dict(item, threshold=settled(getattr(original, item["metric"])), baseline=True,
+                        shown_threshold=Decimal(str(original.as_dict()[item["metric"]])))
         resolved.append(item)
     return resolved
 
@@ -195,7 +201,7 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
         } | {parameter: decimal_text(value)})
         for route in routes:
             try:
-                evaluation = evaluate_route(route, raw_transaction).as_dict()
+                evaluation = evaluate_route(route, raw_transaction)
             except (InputError, ValueError, DecimalException) as exc:
                 invalid_by_route[route.route_id] += 1
                 for constraint in parsed_constraints:
@@ -208,13 +214,12 @@ def target_search(scenario: Scenario, parameter: str, values: list[Decimal], con
                 continue
             all_pass = True
             for constraint in limits[route.route_id]:
-                observed = _observed_value(evaluation, constraint["metric"])
-                passed = _satisfied(constraint, observed)
+                passed, observed, threshold = _check(constraint, evaluation)
                 all_pass = all_pass and passed
                 rows.append({
                     "parameter": parameter, "value": decimal_text(value), "route_id": route.route_id,
                     "constraint": constraint["name"], "observed": decimal_text(observed),
-                    "threshold": constraint["threshold_text"], "satisfied": passed,
+                    "threshold": decimal_text(threshold), "satisfied": passed,
                     "status": "evaluated", "unit": constraint["unit"],
                     "status_detail": "threshold from original transaction" if constraint.get("baseline") else None,
                 })
@@ -323,18 +328,17 @@ def robustness_review(scenarios: list[Scenario], scenario_labels: list[str], con
         routes = sorted(scenario.routes, key=lambda item: item.route_id)
         for route in routes:
             evaluated_count[route.route_id] += 1
-            evaluation = evaluate_route(route, scenario.transaction).as_dict()
+            evaluation = evaluate_route(route, scenario.transaction)
             all_pass = True
             for position, constraint in enumerate(parsed_constraints):
-                observed = _observed_value(evaluation, constraint["metric"])
-                passed = _satisfied(constraint, observed)
+                passed, observed, threshold = _check(constraint, evaluation)
                 all_pass = all_pass and passed
                 rows.append({
                     "scenario": scenario_name,
                     "route_id": route.route_id,
                     "constraint": constraint["name"],
                     "observed": decimal_text(observed),
-                    "threshold": constraint["threshold_text"],
+                    "threshold": decimal_text(threshold),
                     "satisfied": passed,
                     "unit": constraint["unit"],
                 })

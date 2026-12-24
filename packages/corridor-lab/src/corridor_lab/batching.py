@@ -107,6 +107,19 @@ def _mapped_paths(mappings: list[str], previous: dict[str, dict], current: set[s
     return dict(sorted(moves.items()))
 
 
+def _follow_moves(previous: dict[str, dict], moves: dict[str, str]) -> dict[str, dict]:
+    """Rename moved baseline items, including the path that opens a saved error."""
+    followed = {}
+    for name, item in previous.items():
+        new = moves.get(name, name)
+        error = item["report"].get("error")
+        if new != name and item["status"] == "unresolved" and error.startswith(f"{name}: "):
+            report = {**item["report"], "error": new + error[len(name):]}
+            item = {**item, "report": report}
+        followed[new] = item
+    return followed
+
+
 def _batch_changes(previous: dict[str, dict], items: list[dict]) -> dict[str, list[str]]:
     current = {item["path"]: item for item in items}
     changes: dict[str, list[str]] = {
@@ -181,7 +194,7 @@ def run_scenario_batch(input_dir: str, recursive: bool, include_paths: bool, *,
     scanned = len(paths)
     moves = _mapped_paths(map_paths or [], previous, {path.relative_to(root).as_posix() for path, _ in paths})
     if moves:
-        previous = {moves.get(key, key): item for key, item in previous.items()}
+        previous = _follow_moves(previous, moves)
     if retry_unresolved:
         retry = {name for name, row in previous.items() if row["status"] == "unresolved"}
         if not retry:

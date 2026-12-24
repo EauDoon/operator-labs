@@ -49,6 +49,29 @@ def local_decimal_context() -> AbstractContextManager[Context]:
     return localcontext(FIXED_DECIMAL_CONTEXT)
 
 
+def settled(value: Decimal) -> Decimal:
+    """Drop the last digits of a calculated value, where a division leaves noise.
+
+    Two equal costs reached in a different order can differ in the 50th digit.
+    A limit must not fail on that.
+    """
+    with localcontext(FIXED_DECIMAL_CONTEXT) as ctx:
+        ctx.prec = 40
+        return +value
+
+
+def settled_change(old: Decimal, new: Decimal) -> Decimal:
+    """Return ``new - old`` without the noise that a division leaves in either value.
+
+    Subtract first. Two values that are each rounded can keep a different
+    number of decimals, for example 9.70 and 10.00 with repeating digits.
+    """
+    with localcontext(FIXED_DECIMAL_CONTEXT):
+        larger = max(abs(old), abs(new))
+        change = new - old
+        return change.quantize(Decimal((0, (1,), larger.adjusted() - 39))) if larger else change
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:

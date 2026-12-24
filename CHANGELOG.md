@@ -24,6 +24,10 @@ are now deprecated; see the deprecation note at the top of each.
 
 ### Fixed
 
+- Corridor Lab checks the limits of `diff --max-regression`, `target-search` and `robustness-review` on the calculated amount. It used the amount rounded for display, so a cost of 12.40 shown as 12 passed a ceiling of 12.
+
+- A Corridor Lab batch comparison with `--map-path` no longer reports a moved scenario as changed when its saved error differs only by the old path ([#163](https://github.com/EauDoon/operator-labs/issues/163)).
+
 - On macOS with Tk 8.6, both desktop apps show the controls again when you go back to a tab. The tab could stay empty before.
 
 - TraceCanary clears a desktop result when another file is selected, and does not show a background result whose files are no longer selected.
